@@ -158,7 +158,7 @@ test('upgrade_legacy_success_is_protected_but_not_current', async () => {
     }
     for(const entry of allBefore.backup_locations as {row:Record<string,unknown>}[])Object.assign(entry.row,{stopped_told_at:null,cleanup_due:null,cleanup_allowed:null});
     for(const entry of allBefore.cloud_accounts as {row:Record<string,unknown>}[])Object.assign(entry.row,{recovery_organisation_id:null,recovery_enrollment_required:false});
-    for(const entry of allBefore.legal_businesses as {row:Record<string,unknown>}[])Object.assign(entry.row,{billing_address:null,tax_number:null});
+    for(const entry of allBefore.legal_businesses as {row:Record<string,unknown>}[])Object.assign(entry.row,{billing_address:null,tax_number:null,added_at:null});
     // Migration 135 drops these; every other old table stays.
     for(const name of ['relay_account_policies','relay_grants','relay_policies']){
       assert.deepEqual(allBefore[name],[],name);delete allBefore[name];

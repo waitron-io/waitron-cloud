@@ -133,7 +133,7 @@ test('both pages say the approved words and nothing more', async () => {
     const {page} = await open(path, {locale});
     try {
       const shown = await shownTexts(page);
-      assert.deepEqual(shown, expected, `${locale} ${path}`);
+      assert.deepEqual(shown, [locale === 'en' ? 'Skip to content' : 'Saltar al contenido', ...expected], `${locale} ${path}`);
     } finally { await page.close(); }
   }
 });

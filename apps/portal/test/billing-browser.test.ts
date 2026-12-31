@@ -170,7 +170,7 @@ test('Remote access offers an explicit trial for the eligible connected box', as
     });
     await page.goto('https://portal.test/account/venues/'+second+'/remote-access');
     await page.addScriptTag({content:bundle.outputFiles[0]!.text});
-    const start=page.getByRole('link',{name:'Start free trial',exact:true});
+    const start=page.getByRole('button',{name:'Start free trial',exact:true});
     const reread=page.waitForResponse('**/api/account/billing/read');
     await start.click();
     await page.waitForURL('**/account/billing');

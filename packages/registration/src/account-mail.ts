@@ -212,9 +212,13 @@ ${link.href}`};
     const subject=locale==='en'?'Waitron Cloud ownership handover':'Traspaso de titularidad de Waitron Cloud';
     if (message.event === 'invitation') {
       const detail = locale === 'en' ? 'Sign in or create an account with the invited email, then accept the handover in Account.' : 'Inicia sesión o crea una cuenta con el correo de la invitación y acepta el traspaso en Cuenta.';
+      // Mail readers can turn plain text supplied by the sender into clickable addresses.
+      const names = new Intl.ListFormat(locale).format((message.businessNames ?? []).map(name =>
+        (name || (locale === 'en' ? 'Unnamed business' : 'Negocio sin nombre')).replace(/@(?!\s)/g, '[@]').replace(/:(?=\/\/)/g, '[:]').replace(/[.。．｡](?=[\p{L}\p{M}\p{N}-]{2}|\d\.)/gu, '[.]')));
+      const invitation = locale === 'en' ? 'Transfer of ownership: ' : 'Traspaso de titularidad: ';
       const link = new URL('/receive-business', origin);
       link.hash = new URLSearchParams({lang: locale}).toString();
-      return {subject, text: [subject, '', detail, link.href].join('\n')};
+      return {subject, text: [subject, '', ...(names ? [invitation + names, ''] : []), detail, link.href].join('\n')};
     }
     const detail=message.event==='accepted'?(locale==='en'?'The ownership handover was accepted.':'Se ha aceptado el traspaso de titularidad.'):(locale==='en'?'The ownership handover was cancelled.':'Se ha cancelado el traspaso de titularidad.');
     return {subject,text:[subject,'',detail,new URL('/account',origin).href].join('\n')};

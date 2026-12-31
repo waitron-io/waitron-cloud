@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {after, before, test} from 'node:test';
 import type {HttpBindings} from '@hono/node-server';
 import {login} from '@waitron-cloud/identity';
-import {SignupStore, transaction} from '@waitron-cloud/registration';
+import {OwnerTransferStore, SignupStore, transaction} from '@waitron-cloud/registration';
 import {setRecoveryScope} from '../../registration/test/fixtures/recovery-scope.ts';
 import {prepareConnectionProof} from '../../registration/test/fixtures/action-proof.ts';
 import {createAccountApp} from '../src/app.ts';
@@ -55,22 +55,35 @@ test('Account lists venue-free businesses and uses one record for matching tax n
   assert.deepEqual(businesses.map(b => b.legalName).sort(), ['Original SL', 'Second SL']);
   assert.match(businesses.find(b => b.legalName === 'Second SL')!.taxNumber!, /^(ES-0123|es 0123)$/);
   const rename = await request('/organisations/rename', {organisationId: owner.organisationId, name: 'New Group'});
-  assert.equal(rename.status, 200);
+  assert.equal(rename.status, 404);
+  assert.deepEqual(await rename.json(), {error: 'not_found'});
   const list = await (await request()).json() as {organisations: {id: string; name: string}[]};
-  assert.equal(list.organisations.find(o => o.id === owner.organisationId)?.name, 'New Group');
+  assert.equal(list.organisations.find(o => o.id === owner.organisationId)?.name, 'Test Group');
 });
 
 test('Every business reply names the country this Cloud serves, on reads and writes alike', async () => {
   const owner = await account(), request = requests(owner, 'PT');
-  const replies = [await request(), await request('/organisations/rename', {organisationId: owner.organisationId, name: 'Group'}),
-    await request('/businesses', {...details, countryCode: 'PT'})];
+  const replies = [await request(), await request('/businesses', {...details, countryCode: 'PT'})];
   for (const reply of replies) {
     assert.equal(reply.status, 200);
     assert.equal((await reply.json()).countryCode, 'PT');
   }
 });
 
-test('An owner cannot register the same tax number under a different group or business name', async () => {
+test('A pending transfer allows new registrations and exact retries', async () => {
+  const owner = await account(), request = requests(owner);
+  const transfers = new OwnerTransferStore(db.pool, db.outbox);
+  await prepareConnectionProof(db.pool, owner.accountId, owner.token);
+  const input = {...details, organisationId: owner.organisationId};
+  assert.equal((await request('/businesses', input)).status, 200);
+  const offer = await transfers.create(owner.token, owner.csrfToken, owner.organisationId, 'buyer@example.test');
+  assert.equal((await request('/businesses', input)).status, 200);
+  const addition = {...input, legalName: 'New SL', taxNumber: 'ES-4567'};
+  assert.equal((await request('/businesses', addition)).status, 200);
+  assert.equal((await transfers.decide(owner.token, owner.csrfToken, offer.id, 'cancel')).state, 'cancelled');
+});
+
+test('An exact retry keeps the original group and a different name still conflicts', async () => {
   const owner = await account();
   const request = requests(owner);
   const secondGroup = randomUUID();
@@ -80,8 +93,11 @@ test('An owner cannot register the same tax number under a different group or bu
   assert.equal((await request('/businesses', {...details, organisationId: owner.organisationId})).status, 200);
   const sameTax = await request('/businesses', {...details, organisationId: secondGroup});
   const differentName = await request('/businesses', {...details, organisationId: owner.organisationId, legalName: 'Another SL'});
-  assert.deepEqual([sameTax.status, differentName.status], [409, 409]);
-  assert.deepEqual(await sameTax.json(), {error: 'business_match_ambiguous'});
+  assert.equal(differentName.status, 409);
+  assert.deepEqual(await differentName.json(), {error: 'business_match_ambiguous'});
+  assert.equal(sameTax.status, 200);
+  const {businesses} = await sameTax.json() as {businesses: {organisationId: string; taxNumber: string | null}[]};
+  assert.deepEqual(businesses.filter(b => b.taxNumber === details.taxNumber).map(b => b.organisationId), [owner.organisationId]);
 });
 
 test('Registering the business named during signup completes its existing record', async () => {
@@ -118,13 +134,14 @@ test('Business reads and writes respect ownership and recovery scope', async () 
   const request = requests(owner);
   await db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id) VALUES ($1,$2)', [owner.accountId, other.organisationId]);
   const rename = {organisationId: other.organisationId, name: 'Wrong Group'};
-  assert.equal((await request('/organisations/rename', rename)).status, 403);
+  assert.equal((await request('/organisations/rename', rename)).status, 404);
   assert.equal((await request('/businesses', {...details, organisationId: other.organisationId})).status, 403);
   assert.equal((await request('/businesses', details, {origin: 'https://foreign.example.test'})).status, 403);
   assert.equal((await request('/businesses', details, {'x-csrf-token': ''})).status, 403);
   assert.equal((await request('/businesses', {...details, countryCode: 'FR'}, {cookie: ''})).status, 401);
   assert.equal((await request('/businesses', {...details, countryCode: 'FR'}, {'x-csrf-token': ''})).status, 403);
-  assert.equal((await request('/organisations/rename', {...rename, name: ''}, {cookie: ''})).status, 401);
+  assert.equal((await request('/organisations/rename', rename, {cookie: ''})).status, 404);
+  assert.equal((await db.pool.query('SELECT name FROM organisations WHERE id=$1', [other.organisationId])).rows[0].name, 'Test Group');
   const unserved = await request('/businesses', {...details, countryCode: 'FR'});
   assert.equal(unserved.status, 400);
   assert.deepEqual(await unserved.json(), {error: 'country_unavailable'});

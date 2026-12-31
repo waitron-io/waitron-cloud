@@ -14,7 +14,7 @@ export const naming = (sentence: string, value: string) => {
 };
 export const boxName = ({copy: c, connectEmail: {box}}: PortalApp) => box ? html`<p class="connect-box-name">${naming(c.connectBox, box)}</p>` : nothing;
 
-const forgotLink = (app: PortalApp) => html`<a class="tap-link" href="/forgot-password" @click=${(event: MouseEvent) => app.follow(event, '/forgot-password')}>${app.copy.forgot}</a>`;
+export const forgotLink = (app: PortalApp) => html`<a class="tap-link" href="/forgot-password" @click=${(event: MouseEvent) => app.follow(event, '/forgot-password')}>${app.copy.forgot}</a>`;
 
 export function connectScreen(app: PortalApp, redLine: () => string) {
   return html`<div class="connect">${page(app, redLine)}</div>`;

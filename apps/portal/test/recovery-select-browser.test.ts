@@ -69,7 +69,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
     };
     await t.test('recovery organisation displays the selected second organisation', async () => {
       assert.equal(await organisation.inputValue(), second);
-      assert.equal(await organisation.locator('option:checked').textContent(), 'Z second organisation');
+      assert.equal(await organisation.locator('option:checked').textContent(), 'Production venue, Second test venue');
     });
     if(locale==='en'&&theme==='light'&&width===390&&handler==='ordinary')await t.test('a removed venue stays available in Recovery across a visit to Venues',async()=>{
       const stamp='2026-11-19T00:00:00.000Z';
@@ -118,7 +118,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.deepEqual(await page.locator('main h2').allTextContents(),['First test venue','Production venue','Second test venue']);
       await returnToRecovery();
       assert.equal(await organisation.inputValue(),second);
-      assert.equal(await organisation.locator('option:checked').textContent(),'Z second organisation');
+      assert.equal(await organisation.locator('option:checked').textContent(),'Production venue, Second test venue');
     });
     await t.test('refreshing installations disables the organisation choice until the list settles', async () => {
       let observed = false;

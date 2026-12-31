@@ -138,6 +138,12 @@ for (const locale of ['en', 'es'] as const) {
 const id = '10000000-0000-4000-8000-000000000001', later = '2099-01-01T00:00:00.000Z';
 const ok = (json: unknown): Reply => ({status: 200, json});
 const signedIn = () => ({'/session': ok({accountId: 'owner', expiresAt: later}), '/session/activity': ok({accountId: 'owner', expiresAt: later})});
+function transferAccount(): Replies {
+  const organisations = [{id, name: 'Luna', canRegister: true}];
+  const businesses = [{id, organisationId: id, legalName: 'Luna SL', taxNumber: null, countryCode: 'ES'}];
+  return {...signedIn(), '/owner-transfers': ok({organisations, offers: []}),
+    '/businesses': ok({organisations, businesses, canStartOrganisation: false, countryCode: 'ES'})};
+}
 const business = {organisationId: id, legalBusinessId: id, organisationName: 'Bar Luna', legalBusinessName: 'Luna SL', countryCode: 'ES'};
 const other = {...business, legalBusinessId: '10000000-0000-4000-8000-000000000002', legalBusinessName: 'Sol SL'};
 const boxRequest = {requestId: id, venueId: id, environment: 'test', expiresAt: later, state: 'awaiting_cloud'};
@@ -184,7 +190,7 @@ for (const locale of ['en', 'es'] as const) {
     });
 
   test(`${locale}: a failed transfer refresh focuses the error beside Refresh transfers`, async () => {
-    const replies: Replies = {...signedIn(), '/owner-transfers': ok({organisations: [{id, name: 'Luna'}], offers: []})};
+    const replies: Replies = transferAccount();
     const page = await open('/account/settings', locale, replies);
     try {
       const section = page.locator('#owner-transfer-section');
@@ -310,14 +316,15 @@ for (const locale of ['en', 'es'] as const) {
         danger.style.color = 'var(--wt-color-danger)';
         const style = getComputedStyle(element), red = getComputedStyle(danger).color;
         danger.remove();
-        return {red: style.borderBottomColor === red, width: style.borderBottomWidth, height: element.getBoundingClientRect().height};
+        return {red: style.boxShadow.includes(red), line: style.boxShadow.replace(red, 'danger'), height: element.getBoundingClientRect().height};
       });
       await choice.waitFor();
+      await choice.focus();
       const before = await look();
       assert.equal(before.red, false);
       await press(page, c.pairApprove);
       await page.locator('#business-error').getByText(c.pairChoice, {exact: true}).waitFor();
-      assert.deepEqual(await look(), {red: true, width: '2px', height: before.height});
+      assert.deepEqual(await look(), {red: true, line: 'danger 0px -2px 0px 0px inset', height: before.height});
       assert.equal(await focused(page), 'legalBusinessId');
       await choice.selectOption(other.legalBusinessId);
       assert.deepEqual(await look(), before);
@@ -569,7 +576,7 @@ test('the password eye resets on a new visit even if the field was empty', async
 });
 
 test('a late alert refusal leaves the keyboard in the transfer address', async () => {
-  const replies: Replies = {...signedIn(), '/owner-transfers': ok({organisations: [{id, name: 'Luna'}], offers: []})};
+  const replies: Replies = transferAccount();
   const page = await open('/account/settings', 'en', replies);
   try {
     const load = page.getByRole('button', {name: translations.en.alertsLoad});
@@ -602,14 +609,18 @@ test('a credential refusal keeps the sessions retry and focuses its own row', as
   } finally { await page.close(); }
 });
 
-for (const action of ['rename', 'retry']) test('business refusal focuses the surviving row after ' + action, async () => {
+for (const action of ['registration', 'retry']) test('business refusal focuses the surviving row after ' + action, async () => {
   const page = await open('/account/settings', 'en', {...signedIn(),
     '/businesses': action === 'retry' ? unavailable : ok({organisations: [{id, name: 'Group', canRegister: true}], businesses: [], canStartOrganisation: false, countryCode: 'ES'}),
-    '/organisations/rename': {status: 403, json: {error: 'forbidden'}},
   });
   try {
     const panel = page.locator('#account-businesses');
-    await panel.getByRole('button', {name: action === 'retry' ? 'Try again' : 'Save name'}).click();
+    if (action === 'registration') {
+      await panel.locator('#business-name input').fill('New SL');
+      await panel.locator('#business-tax-number input').fill('ES-9999');
+      await page.route('**/api/account/businesses', route => route.fulfill({status:403,json:{error:'forbidden'}}));
+    }
+    await panel.getByRole('button', {name: action === 'retry' ? 'Try again' : 'Add business'}).click();
     await panel.locator('[data-error]:focus').waitFor();
     assert.equal(await panel.getByRole('button', {name: 'Try again'}).count(), 1);
   } finally { await page.close(); }

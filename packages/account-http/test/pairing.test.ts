@@ -281,8 +281,11 @@ test('one verified account completes at most one demo when two boxes pair togeth
   assert.equal(saved.status, 200);
   assert.deepEqual((await saved.json()).businesses.map(({id, taxNumber}: {id: string; taxNumber: string}) => ({id, taxNumber})),
     [{id: owner.legalBusinessId, taxNumber: 'B12345678'}]);
+  const demoName = async () => (await db.pool.query('SELECT name FROM organisations WHERE id=$1', [organisationId])).rows[0].name;
+  const beforeRename = await demoName();
   const renamed = await request('/api/account/organisations/rename', {organisationId, name: 'Café Sol'}, headers);
-  assert.equal(renamed.status, 403);
+  assert.equal(renamed.status, 404);
+  assert.equal(await demoName(), beforeRename);
   const venues = (await db.pool.query('SELECT id, venue_kind, demo_expires_at FROM venues')).rows;
   assert.equal(venues.length, 1);
   assert.equal(venues[0].id, venueId);
@@ -1796,10 +1799,7 @@ test('simultaneous signed starts leave exactly one usable request', async t => {
   assert.equal((await boxes[replies.findIndex(r=>r.ok)]!.call('complete')).status,200);
 });
 
-test('source-signed completion lets an ownership transfer clear the saved reply address', async t => {
-  const source = await preparationInstallation(), box = goLive(source);
-  await db.pool.query("UPDATE venues SET waitron_mail_reply_to='bar@example.test' WHERE id=$1", [source.venueId]);
-  assert.equal((await sourceStart(box, source)).status, 200);
+async function pendingTransfer() {
   const email='recipient@example.test', signup=new SignupStore(db.pool,db.outbox);
   await signup.request(email);
   const recipient=await signup.complete((await signupVerification(db,email)).token,
@@ -1808,6 +1808,47 @@ test('source-signed completion lets an ownership transfer clear the saved reply 
   await prepareConnectionProof(db.pool,recipient.accountId,session.token);
   const store=new OwnerTransferStore(db.secondPool,db.outbox);
   const offer=await store.create(/__Host-cloud_session=([^;]+)/.exec(cookie)![1]!,csrf,owner.organisationId,email,'es');
+  return {store,offer,session};
+}
+
+test('a transaction started before the invitation adds its business after it',async()=>{
+  const {offer,session}=await transaction(db.pool,async client=>{
+    const pending=await pendingTransfer();
+    await client.query("INSERT INTO legal_businesses(id,organisation_id,name,country_code) VALUES($1,$2,'New SL','ES')",[randomUUID(),owner.organisationId]);
+    return pending;
+  });
+  const headers={origin,cookie:'__Host-cloud_session='+session.token,'x-csrf-token':session.csrfToken};
+  await answers(await request('/api/account/owner-transfers/accept',{id:offer.id},headers),409,'transfer_businesses_changed');
+});
+
+for (const via of ['Account','setup','pairing']) test('a business added through '+via+' prevents accepting an older transfer',async()=>{
+  const source=await preparationInstallation();
+  const {store,offer,session}=await pendingTransfer();
+  if(via==='Account'){
+    const reply=await request('/api/account/businesses',{legalName:'New SL',countryCode:'ES',taxNumber:'B12345678'},{origin,cookie,'x-csrf-token':csrf});
+    assert.equal(reply.status,200);
+  }else if(via==='setup'){
+    const box=setupBox();
+    await bindSetupBox(box,box.target);
+    const details=['ES','New venue',demoDetails[2],'B12345678','New SL'];
+    assert.equal((await request('/api/pairing/complete',box.signed('complete',details),{},box.target)).status,200);
+  }else{
+    const box=goLive(source);
+    assert.equal((await sourceStart(box,source)).status,200);
+    assert.equal((await box.call('complete')).status,200);
+  }
+  assert.equal((await db.pool.query('SELECT id FROM legal_businesses WHERE organisation_id=$1',[owner.organisationId])).rowCount,2);
+  const headers={origin,cookie:'__Host-cloud_session='+session.token,'x-csrf-token':session.csrfToken};
+  await answers(await request('/api/account/owner-transfers/accept',{id:offer.id},headers),409,'transfer_businesses_changed');
+  assert.equal((await db.pool.query('SELECT account_id FROM organisation_memberships WHERE organisation_id=$1 AND is_owner',[owner.organisationId])).rows[0].account_id,owner.accountId);
+  assert.equal((await store.decide(/__Host-cloud_session=([^;]+)/.exec(cookie)![1]!,csrf,offer.id,'cancel')).state,'cancelled');
+});
+
+test('source-signed completion lets an ownership transfer clear the saved reply address', async t => {
+  const source = await preparationInstallation(), box = goLive(source);
+  await db.pool.query("UPDATE venues SET waitron_mail_reply_to='bar@example.test' WHERE id=$1", [source.venueId]);
+  assert.equal((await sourceStart(box, source)).status, 200);
+  const {store,offer,session}=await pendingTransfer();
   const transfer = await db.secondPool.connect(), policy=await db.pool.connect();
   let completion: Promise<Response> | undefined;
   try {

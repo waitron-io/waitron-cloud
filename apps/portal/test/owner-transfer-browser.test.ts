@@ -26,9 +26,14 @@ test('existing-account handover completes in both languages, themes and widths',
   try{
    for(const [index,actor] of actors.entries()){assert.equal((await contextSignIn(f,contexts[index]!,actor.email,password)).status(),200);await prepareBrowserActionWindow(f,contexts[index]!,actor.accountId);}
    const page=await contexts[0]!.newPage();page.on('pageerror',error=>t.diagnostic(error.message));page.setDefaultTimeout(5000);await page.goto(`${f.origin}/account/settings#lang=${locale}`);
-   const address=page.getByLabel(c.email,{exact:true}),question=page.locator('.action-window');
+   const address=page.getByLabel(c.email+"*",{exact:true}),question=page.locator('.action-window');
    const sent:string[]=[];
    page.on('request',request=>{if(request.url().endsWith('/owner-transfers/create'))sent.push(request.url());});
+   await page.locator('#account-businesses').getByText('Ana SL', {exact:true}).waitFor();
+   await address.waitFor();
+   const names=locale==='en'?'Ana SL and Sol SL':'Ana SL y Sol SL';
+   assert.equal(await page.locator('select[name=ownerTransferOrganisation]').count(),0);
+   assert.ok((await page.locator('#owner-transfer-section > p').allTextContents()).some(line=>line.includes(names)));
    await address.fill(recipient.email);
    await address.press('Enter');
    await page.locator('.action-window [slot=cancel], #owner-transfer-section li').first().waitFor();
@@ -39,10 +44,11 @@ test('existing-account handover completes in both languages, themes and widths',
    await page.keyboard.press('Enter');
    await question.waitFor({state:'detached'});
    assert.deepEqual(sent,[]);
-   try{await page.getByLabel(c.email,{exact:true}).fill(recipient.email);}catch(error){t.diagnostic(await page.locator('body').innerText());throw error;}await page.getByRole('button',{name:c.send,exact:true}).click();
+   try{await page.getByLabel(c.email+"*",{exact:true}).fill(recipient.email);}catch(error){t.diagnostic(await page.locator('body').innerText());throw error;}await page.getByRole('button',{name:c.send,exact:true}).click();
    await question.getByText("Sol SL",{exact:true}).waitFor();
    await question.getByRole("button",{name:c.send,exact:true}).click();
    const outgoing=page.locator('#owner-transfer-section');await outgoing.getByText(c.pending,{exact:true}).waitFor();await outgoing.getByText(recipient.email,{exact:true}).waitFor();
+   assert.deepEqual(await outgoing.locator('dt').allTextContents(),locale==='en'?['To','Status','Expires']:['Para','Estado','Caduca']);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    await outgoing.screenshot({path:new URL(`../dist/handover-sender-${locale}-${colorScheme}-${width}.png`,import.meta.url).pathname});
    const receiving=await contexts[1]!.newPage();receiving.setDefaultTimeout(5000);await receiving.goto(`${f.origin}/receive-business#lang=${locale}`);
@@ -53,7 +59,7 @@ test('existing-account handover completes in both languages, themes and widths',
    await receiving.screenshot({path:new URL(`../dist/signed-in-receive-business-${locale}-${colorScheme}-${width}.png`,import.meta.url).pathname,fullPage:true});
    await accountLink.click();
    const incoming=receiving.locator('#owner-transfer-section');await incoming.getByRole('button',{name:c.accept,exact:true}).waitFor();await incoming.getByText(sender.email,{exact:true}).waitFor();
-   await incoming.getByText('Ana SL',{exact:true}).waitFor();await incoming.getByText('Sol SL',{exact:true}).waitFor();
+   await incoming.locator('strong').getByText('Ana SL',{exact:true}).waitFor();await incoming.locator('strong').getByText('Sol SL',{exact:true}).waitFor();
    assert.ok(await receiving.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    await incoming.screenshot({path:new URL(`../dist/handover-recipient-${locale}-${colorScheme}-${width}.png`,import.meta.url).pathname});
    await incoming.getByRole('button',{name:c.accept,exact:true}).click();
@@ -244,10 +250,10 @@ test('a new account without a handover can register its first business on Accoun
    await page.getByRole('button',{name:c.login,exact:true}).click();
    await completeBrowserEmail(f,page,email,locale);await openAccountSettings(page, c);
    const panel=page.getByRole('region',{name:c.businessesTitle});
-   await panel.getByLabel(c.legalName,{exact:true}).fill('New Café');
-   await panel.getByLabel(c.businessTaxNumber,{exact:true}).fill('ES-0123');
+   await panel.getByLabel(c.legalName + '*',{exact:true}).fill('New Café');
+   await panel.getByLabel(c.businessTaxNumber + '*',{exact:true}).fill('ES-0123');
    await panel.getByRole('button',{name:c.businessRegister,exact:true}).click();
-   await panel.getByRole('heading',{name:'New Café',exact:true}).waitFor();
+   await panel.getByText('New Café',{exact:true}).waitFor();
    await panel.getByRole('status').getByText(locale==='en'?'Business added.':'Negocio añadido.',{exact:true}).waitFor();
    assert.equal((await f.db.pool.query('SELECT count(*) FROM organisation_memberships m JOIN cloud_credentials c ON c.account_id=m.account_id WHERE c.email=$1 AND m.is_owner',[email])).rows[0].count,'1');
   }finally{await context.close();}

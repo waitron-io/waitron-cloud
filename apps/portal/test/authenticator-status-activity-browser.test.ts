@@ -79,6 +79,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(reads, 2);
       assert.equal(await retry.count(), 0); assert.equal(await alert.count(), 0);
       await section.getByRole('button', {name: c.factorEnable, exact: true}).waitFor();
+      await page.locator('.credential-settings > summary').click();
       await page.getByRole('link', {name: c.forgot, exact: true}).click();
       await page.getByRole('link', {name: c.login, exact: true}).first().click();
       await page.getByRole('link', {name: 'Waitron Cloud', exact: true}).click();

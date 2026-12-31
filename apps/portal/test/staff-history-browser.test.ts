@@ -6,7 +6,7 @@ import {signupVerification} from '../../../packages/account-http/test/fixtures.t
 import {contextSignIn, startPortalFixture} from './fixtures.ts';
 
 const examples = [
- ['pairing.cloud_approved', 'account', 'pairing_request', 'A box of Café Group was allowed to connect to Waitron Cloud', 'Se permitió conectar un servidor de Café Group a Waitron Cloud'],
+ ['pairing.cloud_approved', 'account', 'pairing_request', 'A box of First SL was allowed to connect to Waitron Cloud', 'Se permitió conectar un servidor de First SL a Waitron Cloud'],
  ['pairing.local_approved', 'local_authority', 'pairing_request', 'Harbour’s box connected to Waitron Cloud', 'El servidor de Harbour se conectó a Waitron Cloud'],
  ['installation.credentials_renewed', 'installation', 'installation', 'Box credentials renewed', 'Credenciales del servidor renovadas'],
  ['installation.revoked', 'account', 'installation', 'Cloud access was stopped for Harbour', 'Se detuvo el acceso de Harbour a Waitron Cloud'],
@@ -95,7 +95,7 @@ test('an owner reads staff history without a connected box', async () => {
   assert.equal(await rows.filter({hasText: 'Box credentials renewed'}).count(), 0);
   const sentences = rows.locator('p:first-child');
   assert.deepEqual(await sentences.allTextContents(), recorded.map(row => row.label));
-  assert.deepEqual(await rows.locator('strong').allTextContents(), recorded.map(row => row.type === 'pairing.cloud_approved' ? 'Café Group' : 'Harbour'));
+  assert.deepEqual(await rows.locator('strong').allTextContents(), recorded.map(row => row.type === 'pairing.cloud_approved' ? 'First SL' : 'Harbour'));
   assert.deepEqual(await rows.locator('time').evaluateAll(times => times.map(time => time.getAttribute('datetime'))),
    recorded.map(row => row.occurredAt));
   for (const [type, actor] of [['venue.viewed', 'Waitron'], ['venue.view_refused', 'Waitron'],

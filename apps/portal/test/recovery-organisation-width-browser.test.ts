@@ -9,7 +9,7 @@ const first='20000000-0000-4000-8000-000000000001',second='20000000-0000-4000-80
 const names=['A Cooperativa de Restaurantes y Cafeterías del Mediterráneo SL','Z Asociación de Hostelería y Restauración de la Costa Brava SL'];
 const installations=[first,second].map((id,index)=>({
  installationId:id,venueId:id,organisationId:id,legalBusinessId:id,environment:'test',revision:0,revokedAt:null,lastContactAt:null,leaseExpiresAt:null,canRevoke:true,
- overview:{organisationName:names[index],businessName:index?'Café Mar':'Café Sol',venueName:index?'Mar Terrace':'Sol Terrace',countryCode:'ES',latestSnapshotAt:null,verifiedSnapshotAt:null},
+ overview:{organisationName:index?'Shared B':'Shared A',businessName:names[index],venueName:index?'Mar Terrace':'Sol Terrace',countryCode:'ES',latestSnapshotAt:null,verifiedSnapshotAt:null},
  services:['continuous_backup','remote_access','retained_snapshots'].map(service=>({service,state:'unconfigured',health:'unknown',failure:null,observedAt:null})),
 }));
 const bundle=await build({stdin:{contents:`

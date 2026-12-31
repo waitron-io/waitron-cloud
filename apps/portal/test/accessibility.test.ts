@@ -55,7 +55,7 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
           assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations), []);
           await page.keyboard.press('Escape');
           await dialog.waitFor({state: 'detached'});
-          const recipient = page.getByLabel(c.transferEmail, {exact:true});
+          const recipient = page.getByLabel(c.transferEmail+'*', {exact:true});
           await recipient.fill('recipient@example.test');
           await recipient.press('Enter');
           await dialog.getByText('Sol SL', {exact:true}).waitFor();

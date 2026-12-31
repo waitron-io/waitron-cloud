@@ -46,8 +46,13 @@ test('recipient acceptance replaces the sole owner and preserves each account’
  const store=new OwnerTransferStore(db.pool,db.outbox);
  const sender=await signedAccount(),recipient=await signedAccount();
  await db.pool.query('INSERT INTO legal_businesses(id,organisation_id,name,country_code) VALUES($1,$2,$3,$4)', [randomUUID(), sender.organisationId, 'Ana SL', 'ES']);
+ await db.pool.query("INSERT INTO legal_businesses(id,organisation_id,country_code) VALUES(gen_random_uuid(),$1,'ES')",[sender.organisationId]);
  const offer=await store.create(sender.token,sender.csrfToken,sender.organisationId,recipient.email,'es');
- assert.deepEqual(offer.businessNames, ['Ana SL', 'Sol SL']);
+ assert.equal(offer.createdAt,(await db.pool.query('SELECT created_at FROM owner_transfers WHERE id=$1',[offer.id])).rows[0].created_at.toISOString());
+ assert.deepEqual(offer.businessNames, ['Ana SL', 'Sol SL', '']);
+ const invitation=(await db.pool.query("SELECT * FROM email_outbox WHERE kind='owner_transfer' AND payload IS NOT NULL")).rows
+  .map(row=>db.outbox.open(row)).find(mail=>'offerId' in mail&&mail.offerId===offer.id);
+ assert.deepEqual(invitation,{email:recipient.email,locale:'es',offerId:offer.id,event:'invitation',businessNames:['Ana SL','Sol SL','']});
  assert.equal(offer.state,'pending');assert.equal(offer.recipientEmail,recipient.email);
  const pending=await store.list(recipient.token);
  assert.equal(pending.length,1);
@@ -243,7 +248,7 @@ test('upgrade refuses duplicate owners and preserves both rows until the duplica
   assert.deepEqual((await legacy.pool.query('SELECT account_id FROM organisation_memberships WHERE organisation_id=$1 AND is_owner ORDER BY account_id',[org])).rows,[first,second].sort().map(account_id=>({account_id})));
   assert.equal((await legacy.pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count,'67');
   await legacy.pool.query('DELETE FROM organisation_memberships WHERE account_id=$1',[second]);await migrate(legacy.pool);
-  assert.equal((await legacy.pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count,'149');
+  assert.equal((await legacy.pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count,'150');
  }finally{await legacy.close();await old.close();}
 });
 

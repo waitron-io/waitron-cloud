@@ -118,28 +118,19 @@ export class AccountBusinessStore {
       if (!selected && organisations.length > 1) throw new RegistrationError('business_match_ambiguous');
       const organisationId = selected ?? organisations[0]?.id ?? await createFirstOrganisation(client, accountId, name);
       if (!organisationId) throw new IdentityError('permission_denied');
-      await client.query('UPDATE organisations SET name=$2 WHERE id=$1 AND name IS NULL', [organisationId, name]);
       const matches = await matchingTaxBusinesses(client, organisations.map(org => org.id), country, taxNumber);
       const match = matches[0];
       if (match) {
-        if (matches.length > 1 || match.organisation_id !== organisationId || match.name !== name) {
+        if (matches.length > 1 || match.name !== name) {
           throw new RegistrationError('business_match_ambiguous');
         }
         return;
       }
+      await client.query('UPDATE organisations SET name=$2 WHERE id=$1 AND name IS NULL', [organisationId, name]);
       const blank = await lockBlankBusiness(client, accountId, organisationId, country);
       if (blank?.name === name && await fillBlankBusinessTaxNumber(client, blank.id, taxNumber)) return;
       await client.query(`INSERT INTO legal_businesses(id,organisation_id,name,country_code,tax_number)
         VALUES ($1,$2,$3,$4,$5)`, [randomUUID(), organisationId, name, country, taxNumber]);
-    });
-  }
-
-  async rename(token: string, csrf: string, organisationId: string, input: string) {
-    return this.#write(token, csrf, async (client, accountId) => {
-      const name = field(input, 200);
-      const result = await client.query(`UPDATE organisations o SET name=$3 FROM organisation_memberships m
-        WHERE o.id=$2 AND m.organisation_id=o.id AND ${ownedScope}`, [accountId, organisationId, name]);
-      if (!result.rowCount) throw new IdentityError('permission_denied');
     });
   }
 

@@ -127,3 +127,93 @@ test('the keyboard follows a person into a page, back, out of a window and past 
   await at(page, 'h1:focus', 'Café Sol');
   await page.close();
 });
+
+for (const locale of ['en', 'es'] as const) test(locale + ': skip navigation and reach account actions', async () => {
+  const {page, c} = await openScene(browser, 'account', {locale, width: 1280});
+  const address = page.url();
+  await page.keyboard.press('Tab');
+  const skip = page.getByRole('link', {name: locale === 'en' ? 'Skip to content' : 'Saltar al contenido'});
+  assert.equal(await skip.count(), 1);
+  assert.ok(await skip.evaluate(link => link.matches(':focus') && getComputedStyle(link).opacity === '1'));
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('main h1:focus').count(), 1);
+  assert.equal(page.url(), address);
+  await page.locator('.credential-settings summary').click();
+  assert.ok((await page.locator('.credential-settings a[href="/forgot-password"]').boundingBox())!.height >= 44);
+  const intro = page.getByText(c.transferIntro.replace('{businesses}', 'Sol Hostelería SL'), {exact: true});
+  assert.ok((await intro.innerText()).includes("Sol Hostelería SL"));
+  assert.ok(await intro.evaluate(p => parseFloat(getComputedStyle(p).maxInlineSize) <= 720));
+  const transfers = page.locator('#owner-transfer-section');
+  const finish = (element: Element) => {
+    const {backgroundColor, borderRadius, boxShadow} = getComputedStyle(element);
+    return {backgroundColor, borderRadius, boxShadow};
+  };
+  const field = await transfers.locator('wt-input .field').first().evaluate(finish);
+  const language=page.locator('#alert-language');
+  assert.deepEqual(await language.evaluate(finish), field);
+  await page.emulateMedia({forcedColors:'active'});
+  assert.equal(await language.evaluate(el=>getComputedStyle(el).borderTopStyle),'solid');
+  assert.equal(await transfers.locator('select').count(),0);
+  const refresh = transfers.getByRole('button', {name: c.transferRefresh});
+  const right = (e: Element) => Math.round(e.getBoundingClientRect().right);
+  assert.equal(await refresh.evaluate(right), await transfers.evaluate(right));
+  assert.equal(await transfers.getByRole('button', {name: c.transferSend}).evaluate(right), await transfers.evaluate(right));
+  await page.close();
+});
+
+test('remote addresses have room to tap', async () => {
+  const {page} = await openScene(browser, 'remote');
+  const addresses = page.locator('dd a[href^="https://"]');
+  assert.ok(await addresses.count());
+  for (const link of await addresses.all()) assert.ok((await link.boundingBox())!.height >= 44);
+  await page.close();
+});
+
+test('Enter registers in the first eligible group without asking for a group', async () => {
+  const {page, c} = await openScene(browser, 'account');
+  const organisations = ['First', 'Second'].map((name, index) => ({
+    name, id: '10000000-0000-4000-8000-00000000000' + index, canRegister: true,
+  }));
+  const data = {organisations, countryCode: 'ES', businesses: [], canStartOrganisation: false};
+  const writes: unknown[] = [];
+  await page.route('**/api/account/businesses', route => {
+    if (route.request().method() === 'POST') writes.push(route.request().postDataJSON());
+    return route.fulfill({json: data});
+  });
+  await page.reload();
+  const panel = page.locator('#account-businesses');
+  const add = panel.getByRole('form', {name: c.businessRegister});
+  await add.waitFor();
+  assert.equal(await panel.locator('form').count(), 1);
+  assert.equal(await add.locator('select').count(), 0);
+  const name = add.getByRole('textbox', {name: c.legalName});
+  await name.fill('   ');
+  await name.press('Enter');
+  assert.ok(await name.evaluate(input => input.matches(':focus[aria-invalid=true]')));
+  assert.equal(await add.locator('input[aria-invalid=true]').count(), 2);
+  assert.ok(await add.getByRole('button', {name: c.businessRegister}).isDisabled());
+  await name.fill('New SL');
+  const tax = add.getByRole('textbox', {name: c.businessTaxNumber});
+  await tax.fill('ES-9999');
+  await tax.press('Enter');
+  await add.getByRole('status').waitFor();
+  assert.deepEqual(writes, [{organisationId: organisations[0]!.id, legalName: 'New SL', taxNumber: 'ES-9999', countryCode: 'ES'}]);
+  await page.close();
+});
+
+test('account headings at the same level share a size', async () => {
+  const {page} = await openScene(browser, 'account');
+  for (const tag of ['h2', 'h3']) {
+    const sizes = await page.locator('main ' + tag).evaluateAll(all => all.map(h => getComputedStyle(h).fontSize));
+    assert.equal(new Set(sizes).size, 1, sizes.join(', '));
+  }
+  await page.close();
+});
+
+test('skip closes the phone menu before focusing the heading', async () => {
+  const {page} = await openScene(browser, 'menu');
+  assert.equal(await page.locator('#account-nav:popover-open').count(), 1);
+  await page.getByRole('link', {name: 'Skip to content'}).press('Enter');
+  assert.equal(await page.locator('main h1:focus').count(), 1);
+  await page.close();
+});

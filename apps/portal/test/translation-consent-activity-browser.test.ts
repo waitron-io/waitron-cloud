@@ -99,6 +99,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
 
       await openNavigation(page, c);
       await page.getByRole('navigation', {name: c.accountNav}).getByRole('link', {name: c.accountLink, exact: true}).click();
+      await page.locator('.credential-settings > summary').click();
       await page.getByRole('link', {name: c.forgot, exact: true}).click();
       await page.getByRole('link', {name: c.login, exact: true}).first().click();
       const navigationCheck = page.waitForResponse('**/api/account/session');

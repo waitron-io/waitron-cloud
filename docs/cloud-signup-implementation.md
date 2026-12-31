@@ -69,35 +69,38 @@ checklists. Public ingress, browser behaviour and deployment checks remain separ
 
 ## Manage your businesses
 
-Open **Account** to see your businesses grouped by their shared name, including
-businesses without venues. Use **Add business** to add its legal name
-and tax ID. The form shows the country this Cloud serves. If you can register businesses under more than one
-name, choose one. Retrying the same name and tax number keeps one business.
-Cloud refuses details that conflict with an existing registration
-for that tax number. If you have no group yet, Cloud uses the name of your
-first business as the shared name.
+Open **Account** to see each business’s legal name, tax ID and country, even if
+you haven’t connected a venue yet. Under **Add business**, enter the legal name
+and tax ID. The form shows the country this Cloud serves.
 
-If the server refuses the country, the form says that the country is not available. An older account with one business and no
-venues can fill its missing tax number using its existing legal name and country.
+If you’ve received businesses through a transfer, you may own several sets of
+businesses that transfer together. Cloud adds a new business to the first set
+where you can register one. Under **Transfer ownership**, you see the
+names together. If you have more than one set, **Businesses to transfer**
+shows your choices.
 
-Use **Name for all your businesses** to rename the group. Each business keeps its own
-legal name and tax number. The [Account browser check](../apps/portal/test/account-businesses-browser.test.ts)
-covers business registration and rename.
+Retrying the same details keeps one business. Cloud refuses conflicting details
+for an existing tax ID. If your account has just one business with no venues
+and no tax ID, enter its existing legal name and its tax ID to fill the gap.
 
 ## Hand over an existing business
 
 When someone else takes over your business, open **Account → Transfer ownership**.
-Under **Businesses to transfer**, choose the shared name. Enter the recipient’s
-email and press **Send transfer**.
+If you own several sets, choose one under **Businesses to transfer**.
+Enter the recipient’s email and press **Send transfer**.
 Check the address, businesses and venues in the window. The transfer includes
-every business under that name. Press **Send transfer** to confirm.
+every business listed in the window. Press **Send transfer** to confirm.
 If Cloud asks you to verify your identity, the offer goes out when you finish
 that check.
 
 The recipient has 24 hours to **Accept** or **Refuse**. You can withdraw a
 pending offer with **Cancel transfer**. Each choice asks for confirmation.
-The invitation always uses the same wording, including for an unavailable address.
+The invitation email lists the businesses in the offer.
 It does not tell you whether that address has an account.
+If you add a business to the set after sending the invitation, the recipient
+can’t accept it. You can cancel the offer and send a new one.
+Filling in details for a business already on the invitation still allows acceptance.
+For past offers, you see the other person’s email address and the invitation date.
 
 To accept, the recipient signs in and reviews the offer on the first page or on **Account**.
 They need a passkey or an authenticator app. Activating an app ends their

@@ -135,7 +135,7 @@ test('populated release37 upgrades concurrently preserving retained rows and dig
       delete before[name];
       assert.equal(name in after, false, name);
     }
-    assert.deepEqual({ ...retained, schema_migrations: before.schema_migrations }, {...before,cloud_accounts:(before.cloud_accounts as {value:Record<string,unknown>}[]).map(({value})=>({value:{...value,recovery_organisation_id:null,recovery_enrollment_required:false}})),legal_businesses:(before.legal_businesses as {value:Record<string,unknown>}[]).map(({value})=>({value:{...value,billing_address:null,tax_number:null}})),venues:expectedVenues,installations:expectedInstallations,cloud_sessions:expectedSessions,
+    assert.deepEqual({ ...retained, schema_migrations: before.schema_migrations }, {...before,cloud_accounts:(before.cloud_accounts as {value:Record<string,unknown>}[]).map(({value})=>({value:{...value,recovery_organisation_id:null,recovery_enrollment_required:false}})),legal_businesses:(before.legal_businesses as {value:Record<string,unknown>}[]).map(({value})=>({value:{...value,billing_address:null,tax_number:null,added_at:null}})),venues:expectedVenues,installations:expectedInstallations,cloud_sessions:expectedSessions,
       pairing_requests:connectionDefaults(before.pairing_requests as typeof expectedSessions),relay_bounds_counters:expectedCounters,relay_messages:expectedRelayMessages,relay_reservations:expectedRelayReservations});
     assert.deepEqual(backup_verification_attempts, []);
     assert.deepEqual(remote_forward_observations, []);

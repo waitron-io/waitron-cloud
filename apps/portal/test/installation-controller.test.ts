@@ -28,6 +28,9 @@ test('one organisation is visible at a time and account changes clear selection'
  const items=[{...view,overview:{organisationName:'Sol',businessName:'Sol SL',countryCode:'ES',latestSnapshotAt:null,verifiedSnapshotAt:null}},{...view,installationId:otherId,venueId:otherId,organisationId:otherId,overview:{organisationName:'Luna',businessName:'Luna SL',countryCode:'ES',latestSnapshotAt:null,verifiedSnapshotAt:null}}];
  const c=new InstallationController(()=>{},async<T>()=>({ok:true,value:{installations:items} as T}));c.account('owner');await c.load();
  assert.equal(c.organisations.length,2);assert.equal(c.visible.length,1);
+ items[1]!.overview.businessName='Sol SL';
+ await c.load();
+ assert.deepEqual(c.organisations.map(o=>o.name),['Sol SL · 1','Sol SL · 2']);
  c.selectOrganisation(otherId);assert.equal(c.visible[0]?.organisationId,otherId);
  c.choose(otherId);c.error='unavailable';c.selectOrganisation(id);assert.equal(c.confirming,undefined);assert.equal(c.error,'unavailable');
  c.selectOrganisation('unknown');assert.equal(c.visible[0]?.organisationId,id);

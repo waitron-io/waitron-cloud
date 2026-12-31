@@ -23,7 +23,7 @@ export class OwnerTransferController {
  #failure(result:Extract<Awaited<ReturnType<typeof accountRequest>>,{ok:false}>,reportError=true){
   this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
   if(!reportError)return;
-  this.error=result.code==='proof_required'?'actionProofUnavailable':result.code==='enrollment_required'?'pairEnrollment':result.code==='recovery_in_progress'?'transferRecovery':result.code==='transfer_pending'?'transferPendingHelp':result.status===429?'limited':result.status===403?'forbidden':result.status===404?'transferUnavailable':'unavailable';
+  this.error=result.code==='proof_required'?'actionProofUnavailable':result.code==='enrollment_required'?'pairEnrollment':result.code==='recovery_in_progress'?'transferRecovery':result.code==='transfer_businesses_changed'?'transferBusinessesChanged':result.code==='transfer_pending'?'transferPendingHelp':result.status===429?'limited':result.status===403?'forbidden':result.status===404?'transferUnavailable':'unavailable';
  }
  /** Reads the list again without holding up the page. False if that failed, which leaves the page as it was. */
  async reread():Promise<boolean>{
@@ -41,7 +41,6 @@ export class OwnerTransferController {
    this.#refreshAfterTransfer=true;
    return;
   }
-  // A refresh after a rename can overtake a list request that read the old name.
   const generation=++this.#generation;this.loadAttempted=true;this.#operation='load';this.error=undefined;this.changed();
   await this.#read(generation);if(generation!==this.#generation)return;this.#operation=undefined;this.changed();
  }
@@ -54,7 +53,6 @@ export class OwnerTransferController {
   const result=await this.request<{state?:string}>(`/owner-transfers/${action}`,action==='create'?{organisationId,email,locale}:{id});
   if(generation!==this.#generation)return false;
   if(!result.ok)this.#failure(result);
-  // This read covers any rename that finished before it started.
   this.#refreshAfterTransfer=false;
   const listed=await this.#read(generation,result.ok);if(generation!==this.#generation)return false;
   const saved=listed?this.data.offers.find(offer=>action==='create'

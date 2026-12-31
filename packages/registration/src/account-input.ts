@@ -25,9 +25,10 @@ export function normaliseEmail(value: unknown): string | undefined {
   return email;
 }
 
-export interface OwnerTransferMail extends AccountNotification {offerId:string;event:'invitation'|'accepted'|'cancelled'}
+export interface OwnerTransferMail extends AccountNotification {offerId:string;businessNames?:string[];event:'invitation'|'accepted'|'cancelled'}
 export function validOwnerTransferMail(message:AccountNotification):message is OwnerTransferMail {
  return 'offerId' in message&&typeof message.offerId==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(message.offerId)
+  &&(!('businessNames' in message)||Array.isArray(message.businessNames)&&message.businessNames.every(name=>typeof name==='string'))
   &&'event' in message&&['invitation','accepted','cancelled'].includes(String(message.event));
 }
 

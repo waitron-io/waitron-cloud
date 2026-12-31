@@ -1,7 +1,7 @@
 import {operatorNoticeRecipient} from './signup-limits.ts';
 import {isHostname} from '@waitron-cloud/remote-access/manifest';
 import {AccountBusinessStore} from '@waitron-cloud/registration';
-import {accountBusinessPaths, accountBusinessResponse} from './account-businesses.ts';
+import {accountBusinessResponse} from './account-businesses.ts';
 import {ownerRecoveryResponse} from './owner-recovery.ts';
 import {OwnerRecoveryStore} from '@waitron-cloud/registration';
 import {ownerTransferResponse} from './owner-transfer.ts';
@@ -290,7 +290,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
     if(c.req.path.startsWith('/api/account/security-audit/'))return securityAuditResponse(c,{pool,origin:config.portalOrigin,secure,consume});
     if(c.req.path==='/api/account/sessions'||c.req.path.startsWith('/api/account/sessions/'))return accountSessionResponse(c,{pool,origin:config.portalOrigin,secure});
     if (c.req.path.startsWith('/api/account/email-code/')) return emailCodeResponse(c, {pool, outbox, config, ip, limiter, verifyBrowser, setupPairing, secure, operatorAccountId, signup, login: passwordLogin, limits: passwordLimits});
-    if (accountBusinessPaths.includes(c.req.path)) return accountBusinessResponse(c, accountBusinesses, config.portalOrigin, secure);
+    if (c.req.path === '/api/account/businesses') return accountBusinessResponse(c, accountBusinesses, config.portalOrigin, secure);
     if(c.req.path==='/api/account/owner-transfers'||c.req.path.startsWith('/api/account/owner-transfers/'))return ownerTransferResponse(c,{pool,store:ownerTransfers,origin:config.portalOrigin,secure,ip,consume});
     if(c.req.path.startsWith('/api/account/security/'))return accountSecurityResponse(c,{pool,store:accountSecurity,origin:config.portalOrigin,secure,ip,consume});
     if(c.req.path==='/api/account/action-proof'||c.req.path.startsWith('/api/account/action-proof/'))return accountActionProofResponse(c,{pool,store:actionProof,passkeys,origin:config.portalOrigin,secure,ip,consume});

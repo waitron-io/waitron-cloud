@@ -1,3 +1,4 @@
+import {businessLabels} from './business-labels.ts';
 import {html, nothing} from 'lit';
 import type {SecurityAuditActorKind, SecurityAuditEventType} from '@waitron-cloud/registration';
 import type {PortalApp} from './app.ts';
@@ -72,9 +73,8 @@ export function historyRefresh(app: PortalApp) {
 export function staffHistoryScreen(app: PortalApp) {
  const c = app.copy, {businesses, staffHistory: history} = app;
  const organisations = businesses.data?.organisations;
- const names = organisations?.map(org => org.name ?? c.unnamedBusiness) ?? [];
- const labels = names.map((name, i) => names.indexOf(name) === names.lastIndexOf(name)
-  ? name : `${name} · ${names.slice(0, i + 1).filter(n => n === name).length}`);
+ const names = organisations?.map(org => businesses.names(org.id, app.locale, c.unnamedBusiness)) ?? [];
+ const labels = businessLabels(names);
  const organisationName = labels[organisations?.findIndex(org => org.id === history.organisationId) ?? -1] ?? c.unnamedBusiness;
  const selectionPending = businesses.pending || app.routeEntrySessionPending;
  const events = history.page?.events ?? [];
@@ -91,7 +91,7 @@ export function staffHistoryScreen(app: PortalApp) {
   const limited = businesses.error === 'limited' || history.error === 'staffHistoryLimited';
   const message = limited ? c.staffHistoryLimited : history.error === 'staffHistoryUnverified' ? c.staffHistoryUnverified
    : older ? c.historyMoreFailed : c.historyFailed;
-  const retry = businesses.error ? () => businesses.request('/businesses') : older ? more : () => history.load();
+  const retry = businesses.error ? () => businesses.request() : older ? more : () => history.load();
   return firstReadNotice(history.unreachable ? 'unreachable' : {failed: message}, copy,
    (businesses.error ? businesses.waiting : history.waiting) || app.pending ? undefined : retry, !floating);
  }

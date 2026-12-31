@@ -140,7 +140,7 @@ export class PublicFormPage implements CheckedPage {
     const c = this.copy, title = c[`${this.#form}${this.#sent ? 'Sent' : 'Title'}` as const];
     document.documentElement.lang = this.locale;
     document.title = `${title} · Waitron Cloud`;
-    render(html`${pageHeader(this)}<main><wt-card><h1 tabindex="-1">${title}</h1>
+    render(html`${pageHeader(this)}<main id="content"><wt-card><h1 tabindex="-1">${title}</h1>
       ${this.#sent ? this.#sentText(this.#sent) : this.#form === 'report' ? this.#report() : this.#contact()}</wt-card></main>${footLinks(this, this.#form)}`, this.#root);
     clearTimeout(this.#timer);
     if (this.#waiting) this.#timer = setTimeout(() => this.draw(), 1000);

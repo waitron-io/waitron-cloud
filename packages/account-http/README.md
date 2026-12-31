@@ -146,8 +146,8 @@ parameters remain rejected, so tokens belong only in completion bodies.
 | POST `/usage/read` | `{"organisationId":"<uuid>"}`, session cookie and `X-CSRF-Token` | 200 owner-scoped schema-v1 decimal-string usage totals and measurement freshness |
 | POST `/diagnostics/read` | `{"installationId":"<uuid>"}`, session cookie and `X-CSRF-Token` | 200 owner-scoped schema-v1 redacted installation diagnostic |
 
-Account business management uses the current session. Both writes require the
-portal Origin and CSRF header. The three successful responses return
+Account business management uses the current session. Adding a business requires the
+portal Origin and CSRF header. Both successful responses return
 `organisations` (`id`, `name`, `canRegister`), `businesses` (`id`,
 `organisationId`, `legalName`, `countryCode`, `taxNumber`),
 `canStartOrganisation` and `countryCode`, the country this Cloud serves. Older records can have null names, country or tax details.
@@ -155,8 +155,14 @@ portal Origin and CSRF header. The three successful responses return
 | Request | JSON body | Result |
 | --- | --- | --- |
 | GET `/businesses` | No body | 200 with your owned groups and their businesses |
-| POST `/businesses` | `{"legalName":"Café Sol SL","taxNumber":"ES-0123","countryCode":"ES","organisationId":"<optional uuid>"}` | 200 with the saved list. Select a group if several can register businesses. |
-| POST `/organisations/rename` | `{"organisationId":"<uuid>","name":"Grupo Sol"}` | 200 with the renamed group and its businesses |
+| POST `/businesses` | `{"legalName":"Café Sol SL","taxNumber":"ES-0123","countryCode":"ES","organisationId":"<optional uuid>"}` | 200 with the saved list. Supply the group ID if several can register businesses. The portal sends the first eligible ID. |
+
+An exact retry keeps the business in its original group even if the portal
+now sends a different eligible ID.
+
+Acceptance returns 409 with `transfer_businesses_changed` if a business in the
+group has an `added_at` later than the invitation. Migration 153 records this
+time on new businesses only. Earlier rows count as present at invitation time.
 
 Handover uses the current session and the shared ten-minute proof window. All
 three writes require the exact portal Origin and CSRF header. Acceptance also
@@ -165,7 +171,7 @@ accepting; creating an offer grants the recipient no business access.
 
 | Request | JSON body | Successful response |
 | --- | --- | --- |
-| GET `/owner-transfers` | No body; session cookie | 200 with your owned `organisations` and participating `offers`. Live offers include `businessNames`. |
+| GET `/owner-transfers` | No body; session cookie | 200 with your owned `organisations` and participating `offers`. Each offer includes its invitation date (`createdAt`). Live offers include `businessNames`, with an empty string for each unnamed business. |
 | POST `/owner-transfers/create` | `{"organisationId":"<uuid>","email":"recipient@example.test","locale":"en"}` | 202 `{"status":"accepted"}` for every eligible-format address |
 | POST `/owner-transfers/accept` | `{"id":"<offer uuid>"}` | 200 with the offer state; acceptance replaces the owner atomically |
 | POST `/owner-transfers/cancel` | `{"id":"<offer uuid>"}` | 200 with the offer state; either participant may cancel |

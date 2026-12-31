@@ -51,6 +51,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await page.screenshot({path: `${process.env.REGISTRY_REMOVAL_RECEIPT_DIR}/${locale}-${theme}-${width}.png`, fullPage: true});
       }
       assert.equal(await page.locator('a[href="/fiscal-allocations"]').count(), 0);
+      await page.locator('.credential-settings > summary').click();
       await page.getByRole('link', {name: c.forgot, exact: true}).click();
       await page.getByRole('heading', {name: c.forgot, exact: true}).waitFor();
       assert.equal(await page.locator('h1').evaluate(node => node === document.activeElement), true);

@@ -9,11 +9,11 @@ import {normaliseEmail,validLocale,type OwnerTransferMail,type AccountLocale} fr
 import type {EmailOutbox} from './email-outbox.ts';
 
 export class OwnerTransferError extends Error {
- readonly code:'transfer_unavailable'|'transfer_pending'|'recovery_in_progress'|'invalid_input';
+ readonly code:'transfer_unavailable'|'transfer_pending'|'transfer_businesses_changed'|'recovery_in_progress'|'invalid_input';
  constructor(code:OwnerTransferError['code']='transfer_unavailable'){super(code);this.name='OwnerTransferError';this.code=code;}
 }
-interface Offer {id:string;organisation_id:string;sender_id:string;recipient_id:string|null;sender_email:string;recipient_email:string;recipient_needs_enrolment:boolean;locale:AccountLocale;expires_at:Date;state:'pending'|'accepted'|'cancelled'|'expired'}
-export interface OwnerTransferView {id:string;organisationId:string;organisationName:string;businessNames:string[];senderEmail:string;recipientEmail:string;expiresAt:string;state:Offer['state'];incoming:boolean}
+interface Offer {id:string;organisation_id:string;sender_id:string;recipient_id:string|null;sender_email:string;recipient_email:string;recipient_needs_enrolment:boolean;locale:AccountLocale;created_at:Date;expires_at:Date;state:'pending'|'accepted'|'cancelled'|'expired'}
+export interface OwnerTransferView {id:string;organisationId:string;organisationName:string;businessNames:string[];senderEmail:string;recipientEmail:string;createdAt:string;expiresAt:string;state:Offer['state'];incoming:boolean}
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const enrolled=`EXISTS(SELECT 1 FROM cloud_passkeys WHERE account_id=a.id) OR EXISTS(SELECT 1 FROM cloud_authenticator_factors WHERE account_id=a.id AND secret_envelope IS NOT NULL)`;
 async function lockAccounts(client:PoolClient,ids:(string|null)[]){await client.query('SELECT id FROM cloud_accounts WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE',[ids.filter(Boolean)]);}
@@ -25,9 +25,9 @@ async function view(client:PoolClient,row:Offer,accountId:string):Promise<OwnerT
  // Historical offers remain visible to former owners. Only current authority discloses a live name.
  const organisationName=state==='pending'||org.owned?org.name??'':'';
  const businessNames=state==='pending'
-  ?(await client.query<{name:string}>('SELECT name FROM legal_businesses WHERE organisation_id=$1 AND name IS NOT NULL ORDER BY name,id',[row.organisation_id])).rows.map(b=>b.name)
+  ?(await client.query<{name:string|null}>('SELECT name FROM legal_businesses WHERE organisation_id=$1 ORDER BY name,id',[row.organisation_id])).rows.map(b=>b.name??'')
   :[];
- return {id:row.id,organisationId:row.organisation_id,organisationName,businessNames,senderEmail:row.sender_email,recipientEmail:row.recipient_email,expiresAt:row.expires_at.toISOString(),state,incoming:row.recipient_id===accountId};
+ return {id:row.id,organisationId:row.organisation_id,organisationName,businessNames,senderEmail:row.sender_email,recipientEmail:row.recipient_email,createdAt:row.created_at.toISOString(),expiresAt:row.expires_at.toISOString(),state,incoming:row.recipient_id===accountId};
 }
 export class OwnerTransferStore {
  readonly #pool:Pool;readonly #outbox:EmailOutbox;
@@ -51,9 +51,10 @@ export class OwnerTransferStore {
    const senderEmail=(await client.query('SELECT email FROM cloud_credentials WHERE account_id=$1',[sender.accountId])).rows[0].email;
    const row=(await client.query(`INSERT INTO owner_transfers(id,organisation_id,sender_id,recipient_id,sender_email,recipient_email,recipient_needs_enrolment,locale)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,[randomUUID(),organisationId,sender.accountId,recipient?.id??null,senderEmail,email,!recipient?.enrolled,locale])).rows[0];
-   await this.#outbox.enqueue(client,'owner_transfer',{email,locale,offerId:row.id,event:'invitation'});
+   const offer=await view(client,row,sender.accountId);
+   await this.#outbox.enqueue(client,'owner_transfer',{email,locale,offerId:row.id,event:'invitation',businessNames:offer.businessNames});
    await requireAccountActionProof(client,token,csrf);
-   return view(client,row,sender.accountId);
+   return offer;
   });
  }
  async list(token:string){return transaction(this.#pool,async client=>{
@@ -83,6 +84,9 @@ export class OwnerTransferStore {
    await requireConnectionProof(client,token,csrf);
    const owner=await client.query('SELECT account_id FROM organisation_memberships WHERE organisation_id=$1 AND account_id=$2 AND is_owner FOR UPDATE',[offer.organisation_id,offer.sender_id]);
    if(!owner.rowCount)throw new OwnerTransferError();
+   // Compare in PostgreSQL so two writes within a millisecond keep their order.
+   if((await client.query(`SELECT 1 FROM owner_transfers t JOIN legal_businesses b USING (organisation_id)
+    WHERE t.id=$1 AND b.added_at>t.created_at LIMIT 1`,[id])).rowCount)throw new OwnerTransferError('transfer_businesses_changed');
    // Recovery holds owner membership while opening; do not take recovery-row locks in reverse order.
    if((await client.query(`SELECT 1 FROM backup_recoveries r JOIN venues v ON v.id=r.venue_id
     LEFT JOIN installation_replacements replacement ON replacement.id=r.id

@@ -37,6 +37,11 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     if(login){await page.locator('input[name=email]').fill('owner@example.test');await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:c.login,exact:true}).click();await page.locator('input[name=factorProof]').waitFor();}
     else{await page.locator('.authenticator h3').waitFor();if(flow==='activate'){await page.getByRole('button',{name:c.factorEnable,exact:true}).click();await page.locator('input[name=factorConfirmation]').waitFor();}}
     const field=page.locator(`wt-input[name=${flow==='activate'?'factorConfirmation':'factorProof'}]`),input=field.locator('input');
+    if(login){
+     const height=(element:Element)=>element.getBoundingClientRect().height;
+     assert.ok(await page.locator('.language select').evaluate(height)>=44);
+     assert.equal(await page.getByLabel(c.factorProofType).evaluate(height),await field.locator('.field').evaluate(height));
+    }
     const submit=page.getByRole('button',{name:login?c.factorVerify:flow==='remove'?c.factorRemove:c.factorActivate,exact:true});
     const feedback=login?page.locator('.form-message'):page.locator('.authenticator wt-form-actions [role=alert]');
     // Signing in marks the code's own field; the red line holds only what the server refused.

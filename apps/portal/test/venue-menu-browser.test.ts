@@ -315,8 +315,8 @@ for (const [name, owned, title, after] of [
 }
 
 for (const [locale, sentences, buttons] of [
-  ['en', ['ana@example.test wants to transfer Luna SL, Mar SL to you.', 'Accept by 23:30.', 'ana@example.test wants to transfer Bar Luna to you.', 'Accept by tomorrow 16:24.'], ['Accept', 'Refuse']],
-  ['es', ['ana@example.test quiere traspasarte Luna SL, Mar SL.', 'Acepta antes de las 23:30.', 'ana@example.test quiere traspasarte Bar Luna.', 'Acepta antes de mañana a las 16:24.'], ['Aceptar', 'Rechazar']],
+  ['en', ['ana@example.test wants to transfer Luna SL and Mar SL to you.', 'Accept by 23:30.', 'ana@example.test wants to transfer Unnamed business to you.', 'Accept by tomorrow 16:24.'], ['Accept', 'Refuse']],
+  ['es', ['ana@example.test quiere traspasarte Luna SL y Mar SL.', 'Acepta antes de las 23:30.', 'ana@example.test quiere traspasarte Negocio sin nombre.', 'Acepta antes de mañana a las 16:24.'], ['Aceptar', 'Rechazar']],
 ] as const) test(`${locale}: each offer is one sentence, its deadline and two buttons, and one that has expired is not shown`, async t => {
   const {open, main, tab, c} = await portal(t, {owned: one, locale, offers: [
     {...offered, businessNames: ['Luna SL', 'Mar SL'], expiresAt: new Date(2026, 11, 28, 23, 30).toISOString()},

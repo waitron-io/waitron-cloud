@@ -56,7 +56,7 @@ function validCountryFeatureRequests(data: Record<string, unknown>, votes: boole
 function validResult(path: string, value: unknown, status: number, body?: Record<string, unknown>): boolean {
   if(path==='/backups/download-range/start')return status===200&&validBackupRangeStage(value);
   if(path.startsWith('/owner-recovery/'))return status===200&&validOwnerRecoveryResult(path,value);
-  if (path === '/businesses' || path === '/organisations/rename') return status === 200 && validAccountBusinesses(value);
+  if (path === '/businesses') return status === 200 && validAccountBusinesses(value);
   if(path==='/owner-transfers')return status===200&&validOwnerTransferList(value);
   if(path==='/owner-transfers/create')return status===202&&!!value&&typeof value==='object'&&(value as {status?:unknown}).status==='accepted';
   if(path==='/owner-transfers/accept'||path==='/owner-transfers/cancel')return status===200&&validOwnerTransfer(value);
@@ -167,7 +167,7 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
   const installationWrite = path === '/installations/remove';
   const reportProof = path === '/sent-reports/list' || path === '/sent-reports/read' || path.startsWith('/country-feature-requests/');
   const auditRead = path === '/security-audit/read';
-  const businessPath = path === '/businesses' || path === '/organisations/rename';
+  const businessPath = path === '/businesses';
   const operatorVenue = path.startsWith('/operator/venues/');
   const venueEmail = path.startsWith('/venue-email/');
   const headers: Record<string, string> = {};
@@ -219,7 +219,7 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
     if(businessPath&&response.status===400)codes.push('country_unavailable');
     if(businessPath&&response.status===409)codes.push('business_match_ambiguous');
     if(path.startsWith('/owner-recovery/'))codes.push('recovery_scope_limited','recovery_unavailable','recovery_invalid','password_screening_unavailable');
-    if(path.startsWith('/owner-transfers/'))codes.push('transfer_unavailable','transfer_pending','recovery_in_progress');
+    if(path.startsWith('/owner-transfers/'))codes.push('transfer_unavailable','transfer_businesses_changed','transfer_pending','recovery_in_progress');
     if(path==='/security/password'&&response.status===503)codes.push('password_screening_unavailable');
     if(path.startsWith('/operator/actions/')&&response.status===409)codes.push('conflict');
     if(path.startsWith('/billing/')&&response.status===409)codes.push('conflict');

@@ -172,6 +172,7 @@ async function accountPage(browser: Awaited<ReturnType<typeof chromium.launch>>,
       : path === '/action-proof' ? {methods: ['passkey'], freshUntil: late}
       : path === '/passkeys' ? cloud.keys && {passkeys: cloud.keys}
       : path === '/authenticator' ? cloud.app === undefined ? undefined : {active: cloud.app, version: 1, recoveryCodesRemaining: cloud.codes, available: true}
+      : path === '/businesses' ? {organisations: [], businesses: [], canStartOrganisation: false, countryCode: 'ES'}
       : path === '/owner-transfers' ? cloud.offers && {organisations: [], offers: cloud.offers} : undefined;
     return route.fulfill(json ? {json} : {status: 503, json: {error: 'unavailable'}});
   });
