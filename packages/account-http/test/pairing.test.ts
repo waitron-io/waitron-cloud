@@ -736,7 +736,7 @@ async function preparationInstallation() {
   assert.equal(completed.status, 200);
   const {registration: {venueId, installationId}} = await completed.json();
   await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1", [venueId]);
-  return {venueId, sourceInstallationId: installationId, sourceKey: source.privateKey};
+  return {venueId, sourceInstallationId: installationId, sourceKey: source.privateKey, practice: {...owner}};
 }
 
 function goLive(source: Awaited<ReturnType<typeof preparationInstallation>>, pool = db.pool, captures?: CaptureOptions, cells?: CustomerMenuCells,
@@ -748,7 +748,7 @@ function goLive(source: Awaited<ReturnType<typeof preparationInstallation>>, poo
     tunnelProvision: cells && {mode: 'customer', cells}});
   function proof(action: 'start' | 'status' | 'complete', changed: Partial<typeof binding> = {}, business: string[] = []) {
     const b = {...binding, ...changed};
-    const args = action === 'start' ? [code, 'Name from the new box', ...business] : action === 'status' ? [] : [owner.organisationId, owner.legalBusinessId];
+    const args = action === 'start' ? [code, 'Name from the new box', ...business] : action === 'status' ? [] : [source.practice.organisationId, source.practice.legalBusinessId];
     const bytes = Buffer.from(JSON.stringify(['waitron-cloud-pair-go-live-v1', origin, action, requestId, publicKey,
       'production', Date.now(), b.venueId, b.sourceInstallationId, b.nodeId, b.tunnelPublicKey, args]));
     return {payload: bytes.toString('base64url'), signature: sign(null, bytes, keys.privateKey).toString('base64url')};
@@ -1530,13 +1530,35 @@ for(const brief of [true,false])test('Connect handles a '+(brief?'brief':'persis
 });
 
 function sourceStart(box: ReturnType<typeof goLive>, source: Awaited<ReturnType<typeof preparationInstallation>>, target = box.target,
-  taxNumber = 'B12345678', organisation = owner.organisationId) {
-  const proof = box.proof('start', {}, [organisation, owner.legalBusinessId, 'ES', taxNumber, 'Live SL']);
+  taxNumber = 'B12345678', organisation = source.practice.organisationId) {
+  const proof = box.proof('start', {}, [organisation, source.practice.legalBusinessId, 'ES', taxNumber, 'Live SL']);
   const sourceSignature = sign(null, Buffer.from(proof.payload, 'base64url'), source.sourceKey).toString('base64url');
   return request('/api/pairing/start', {...proof, sourceSignature}, {}, target);
 }
 
-for (const existing of [true,false]) test('source-signed business switch '+(existing?'matches':'creates')+' within the organisation', async () => {
+test('two practice groups going live together create one business for the same tax ID',async()=>{
+  const first=await preparationInstallation(),second=await preparationInstallation();
+  const group=randomUUID(),business=randomUUID();
+  await db.pool.query("INSERT INTO organisations(id,name) VALUES($1,'Other group')",[group]);
+  await db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner,can_register_venues) VALUES($1,$2,true,true)',[owner.accountId,group]);
+  await db.pool.query("INSERT INTO legal_businesses(id,organisation_id,name,country_code) VALUES($1,$2,'Other SL','ES')",[business,group]);
+  await db.pool.query('UPDATE venues SET organisation_id=$2,legal_business_id=$3 WHERE id=$1',[second.venueId,group,business]);
+  second.practice={...owner,organisationId:group,legalBusinessId:business};
+  const a=goLive(first),b=goLive(second,db.secondPool);
+  assert.equal((await sourceStart(a,first)).status,200);
+  assert.equal((await sourceStart(b,second)).status,200);
+  const replies=await Promise.all([a.call('complete'),b.call('complete')]);
+  assert.deepEqual(replies.map(r=>r.status),[200,200]);
+  const rows=(await db.pool.query("SELECT id,organisation_id FROM legal_businesses WHERE tax_number='B12345678'")).rows;
+  assert.equal(rows.length,1);
+  for(const reply of replies){
+    const live=(await reply.json()).registration;
+    assert.equal(live.legalBusinessId,rows[0].id);
+    assert.equal(live.organisationId,rows[0].organisation_id);
+  }
+});
+
+for (const existing of [true,false]) test('source-signed business switch '+(existing?'matches':'creates')+' across the owner’s groups', async () => {
   const source = await preparationInstallation(), box = goLive(source);
   const sibling = await preparationInstallation();
   await db.pool.query("UPDATE legal_businesses SET tax_number='B11111111' WHERE id=$1",[owner.legalBusinessId]);
@@ -1561,12 +1583,22 @@ for (const existing of [true,false]) test('source-signed business switch '+(exis
   await db.pool.query("INSERT INTO organisations(id,name) VALUES($1,'Separate')",[elsewhere]);
   await db.pool.query(`INSERT INTO legal_businesses(id,organisation_id,name,country_code,tax_number)
     VALUES($1,$2,'Separate SL','ES','B12345678')`,[randomUUID(),elsewhere]);
-  if (existing) {
+  const destination=randomUUID(), match=existing?randomUUID():null;
+  if(match){
+    await db.pool.query("INSERT INTO organisations(id,name) VALUES($1,'Second group')",[destination]);
+    await db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner,can_register_venues) VALUES($1,$2,true,true)',[owner.accountId,destination]);
     await db.pool.query(`INSERT INTO legal_businesses(id,organisation_id,name,country_code,tax_number)
-      VALUES('ffffffff-ffff-ffff-ffff-ffffffffffff',$1,'Third SL','ES','B12345678')`,[owner.organisationId]);
+      VALUES($1,$2,'Second SL','ES','b-12345678'),('ffffffff-ffff-ffff-ffff-ffffffffffff',$2,'Third SL','ES','B12345678')`,[match,destination]);
   }
-  const match = existing ? await otherBusiness() : null;
-  if (match) await db.pool.query("UPDATE legal_businesses SET tax_number='b-12345678' WHERE id=$1",[match]);
+  const ids=[source.venueId,owner.organisationId,owner.accountId];
+  await db.pool.query(`INSERT INTO venue_mail_signing(venue_id,organisation_id,domain,selector,public_key,ses_region,zone_id,dns_suffix,tag)
+    VALUES($1,$2,'example.test',gen_random_uuid(),'test','test','zone','test',gen_random_uuid())`,ids.slice(0,2));
+  await db.pool.query(`INSERT INTO translation_consents(id,venue_id,organisation_id,account_id,consent_version,providers,withdrawn_at)
+    SELECT gen_random_uuid(),$1,$2,$3,'v1',ARRAY['openai','anthropic','google'],ended
+    FROM (VALUES (NULL::timestamptz),(clock_timestamp()+interval '1 second')) t(ended)`,ids);
+  await db.pool.query(`INSERT INTO support_grants(id,venue_id,organisation_id,platform_account_id,approved_by_account_id,actions,reason,expires_at,revoked_at,revoked_by_account_id)
+    SELECT gen_random_uuid(),venue,$2,$3,$3,ARRAY['read'],'test',now()+interval '1 day',ended,CASE WHEN ended IS NOT NULL THEN $3::uuid END
+    FROM (VALUES ($1::uuid,NULL::timestamptz),($1,now()),(NULL,NULL)) t(venue,ended)`,ids);
   await answers(await sourceStart(box,source,box.target,'B12345678',randomUUID()),400,'binding_conflict');
   assert.equal((await sourceStart(box,source)).status,200);
   await answers(await sourceStart(box,source,box.target,'B99999999'),400,'binding_conflict');
@@ -1575,15 +1607,26 @@ for (const existing of [true,false]) test('source-signed business switch '+(exis
   const result = await complete.json();
   const id = result.registration.legalBusinessId;
   assert.notEqual(id,owner.legalBusinessId);
-  if (match) assert.equal(id,match);
+  const group=result.registration.organisationId;
+  assert.notEqual(group,owner.organisationId);
+  assert.notEqual(group,elsewhere);
+  if(match){assert.equal(id,match);assert.equal(group,destination);}
+  assert.equal(result.organisationId,group);
+  assert.equal(result.organisationName,existing?'Second group':'Live SL');
+  assert.equal(result.legalBusinessName,existing?'Second SL':'Live SL');
+  assert.equal((await db.pool.query('SELECT organisation_id FROM venue_mail_signing WHERE venue_id=$1',[source.venueId])).rows[0].organisation_id,group);
+  for(const [table,end] of [['support_grants','revoked_at'],['translation_consents','withdrawn_at']])
+    assert.deepEqual((await db.pool.query(`SELECT organisation_id,${end} IS NOT NULL AS ended FROM ${table} WHERE venue_id=$1 ORDER BY ended`,
+      [source.venueId])).rows,[{organisation_id:group,ended:false},{organisation_id:group,ended:true}]);
+  assert.equal((await db.pool.query('SELECT organisation_id FROM support_grants WHERE venue_id IS NULL')).rows[0].organisation_id,owner.organisationId);
   assert.equal(result.legalBusinessId,id);
   for (const table of ['billing_allowance_reservations','remote_traffic_samples','remote_traffic_coverage'])
-    assert.deepEqual((await db.pool.query(`SELECT legal_business_id FROM ${table} WHERE venue_id=$1`,
-    [source.venueId])).rows,[{legal_business_id:owner.legalBusinessId}]);
+    assert.deepEqual((await db.pool.query(`SELECT organisation_id,legal_business_id FROM ${table} WHERE venue_id=$1`,
+    [source.venueId])).rows,[{organisation_id:owner.organisationId,legal_business_id:owner.legalBusinessId}]);
   assert.deepEqual(await (await box.call('complete')).json(),result);
   assert.deepEqual(await (await box.call('status')).json(),result);
   assert.deepEqual((await db.pool.query(`SELECT v.id,b.tax_number,b.name FROM venues v JOIN legal_businesses b ON b.id=v.legal_business_id
-    WHERE v.organisation_id=$1 ORDER BY v.environment`,[owner.organisationId])).rows,[
+    WHERE v.organisation_id IN ($1,$2) ORDER BY v.environment`,[owner.organisationId,group])).rows,[
     {id:source.venueId,tax_number:existing?'b-12345678':'B12345678',name:existing?'Second SL':'Live SL'},
     {id:sibling.venueId,tax_number:'B11111111',name:'Café Sol SL'}]);
 });
@@ -1821,21 +1864,28 @@ test('a transaction started before the invitation adds its business after it',as
   await answers(await request('/api/account/owner-transfers/accept',{id:offer.id},headers),409,'transfer_businesses_changed');
 });
 
-for (const via of ['Account','setup','pairing']) test('a business added through '+via+' prevents accepting an older transfer',async()=>{
-  const source=await preparationInstallation();
+test('a new Go live business stays with the sender when an earlier offer is accepted',async()=>{
+  const source=await preparationInstallation(),box=goLive(source);
+  const {store,offer,session}=await pendingTransfer();
+  assert.equal((await sourceStart(box,source)).status,200);
+  const complete=await box.call('complete');
+  assert.equal(complete.status,200);
+  const group=(await complete.json()).registration.organisationId;
+  assert.equal((await store.decide(session.token,session.csrfToken,offer.id,'accept')).state,'accepted');
+  assert.equal((await db.pool.query('SELECT account_id FROM organisation_memberships WHERE organisation_id=$1 AND is_owner',[group])).rows[0].account_id,owner.accountId);
+});
+
+for (const via of ['Account','setup']) test('a business added through '+via+' prevents accepting an older transfer',async()=>{
+  await preparationInstallation();
   const {store,offer,session}=await pendingTransfer();
   if(via==='Account'){
     const reply=await request('/api/account/businesses',{legalName:'New SL',countryCode:'ES',taxNumber:'B12345678'},{origin,cookie,'x-csrf-token':csrf});
     assert.equal(reply.status,200);
-  }else if(via==='setup'){
+  }else{
     const box=setupBox();
     await bindSetupBox(box,box.target);
     const details=['ES','New venue',demoDetails[2],'B12345678','New SL'];
     assert.equal((await request('/api/pairing/complete',box.signed('complete',details),{},box.target)).status,200);
-  }else{
-    const box=goLive(source);
-    assert.equal((await sourceStart(box,source)).status,200);
-    assert.equal((await box.call('complete')).status,200);
   }
   assert.equal((await db.pool.query('SELECT id FROM legal_businesses WHERE organisation_id=$1',[owner.organisationId])).rowCount,2);
   const headers={origin,cookie:'__Host-cloud_session='+session.token,'x-csrf-token':session.csrfToken};

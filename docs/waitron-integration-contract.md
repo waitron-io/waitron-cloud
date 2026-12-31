@@ -690,7 +690,7 @@ Include `sourceSignature` on connected `start` only. The current
 Preparation installation signs the same decoded payload bytes with its Cloud
 Ed25519 key. Encode both signatures as unpadded base64url. Cloud checks both IDs
 against that installation’s venue. A mismatch returns `400 binding_conflict`.
-Cloud matches the country and tax number only within that organisation, ignoring
+Cloud matches the country and tax number across the owner’s businesses available for registration, ignoring
 spaces, hyphens and letter case in the number. Malformed Unicode or control characters in the
 business name or tax number return `401 invalid_proof`. If several businesses match, Cloud keeps
 the practice business when it matches. Otherwise it takes the match with the lowest ID.
@@ -698,8 +698,11 @@ If switching businesses would move a venue with a
 billing plan row or service authority, Cloud returns `400 billing_business_change`.
 These checks run at `start`, before practice stops. Email allowances and traffic
 history remain with the practice business. At completion Cloud checks again
-and creates a business if none matches. Save the returned registration, whose
-business ID can differ from the practice ID. An active owner
+and creates a business in its own organisation if none matches. Save the returned registration.
+Both the organisation ID and business ID can differ from the practice IDs. Completed
+replies and status identify the Live business and organisation. Venue support grants
+and translation consent follow the venue. Removing a practice snapshot reduces the
+storage balance of the organisation that recorded the addition. An active owner
 with access to that organisation is required at start and completion (`403 permission_denied`). Cloud returns
 `awaiting_local` without a browser step and refuses browser approval for this
 request. If the venue has backups or a menu route, Cloud checks the corresponding

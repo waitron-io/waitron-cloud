@@ -150,7 +150,10 @@ cover skipping the menu and adding a business with Enter after you choose which 
 The [Account API checks](../packages/account-http/test/account-businesses.test.ts)
 cover exact retries across groups and registration during an offer.
 The [pairing checks](../packages/account-http/test/pairing.test.ts) cover refusal
-at acceptance after a new business joins through **Add business**, setup or pairing.
+at acceptance after a new business joins through **Add business** or setup.
+Automatic Go live puts a new business in its own group, so an earlier offer of
+the practice group still works and the sender keeps the new business. Separate
+groups for **Add business** and setup remain open (D846).
 Migration 153 leaves earlier businesses undated. The check cannot detect additions
 made before that migration.
 The [handover checks](../apps/portal/test/owner-transfer-browser.test.ts) cover naming
