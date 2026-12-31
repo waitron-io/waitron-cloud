@@ -23,6 +23,8 @@ for (const setupDelay of [0, 100])
 for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'] as const) for (const width of [390, 1280]) {
   test(`${locale} ${theme} ${width}${setupDelay ? ' with delayed clock setup' : ''}: session activity preserves a failed authenticator read until explicit retry`, async () => {
     const browser = await chromium.launch({headless: true});
+    let releaseFirst!: () => void;
+    const firstRead = new Promise<void>(resolve => {releaseFirst = resolve;});
     let releaseActivity!: () => void, releaseRetry!: () => void;
     const activityReply = new Promise<void>(resolve => {releaseActivity = resolve;});
     const retryReply = new Promise<void>(resolve => {releaseRetry = resolve;});
@@ -43,6 +45,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         if (path === '/session') return route.fulfill({json: {accountId: 'owner', expiresAt}});
         if (path === '/authenticator') {
           reads++;
+          await firstRead;
           if (reads === 1) return route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}});
           await retryReply;
           return route.fulfill({json: {active: false, version: 0, recoveryCodesRemaining: 0, available: true}});
@@ -53,6 +56,10 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.goto('https://portal.test/account/settings'); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       const section = page.locator('.authenticator'), alert = section.getByRole('alert');
       const retry = section.getByRole('button', {name: c.retry, exact: true});
+      await section.getByRole('heading', {name: c.factorTitle}).waitFor();
+      assert.equal(await retry.count(), 0, 'the first read has not failed');
+      assert.equal(await section.locator('.venue-fact .fact-value').innerText(), '');
+      releaseFirst();
       await alert.getByText(c.factorUnavailable, {exact: true}).waitFor();
       assert.equal(await retry.isEnabled(), true);
       assert.equal(await section.locator('input[name=factorPassword]').count(), 0, 'a failed read cannot offer setup controls');
@@ -87,7 +94,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await section.getByText(c.factorOff, {exact: true}).waitFor();
       assert.equal(reads, 3, 'returning to Account still refreshes authenticator status');
       assert.deepEqual(writes, ['/session/activity'], 'status retry never changes the authenticator');
-    } finally { releaseActivity(); releaseRetry(); await browser.close(); }
+    } finally { releaseFirst(); releaseActivity(); releaseRetry(); await browser.close(); }
   });
 }
 

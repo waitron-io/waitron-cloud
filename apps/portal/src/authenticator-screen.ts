@@ -74,6 +74,9 @@ export function authenticatorAccountScreen(app:PortalApp){const c=app.copy,f=app
   const open = !off && (!editable || app.security.editing.authenticator);
   const enable = html`<wt-form-actions class="in-place" .error=${setupError}>${button(c.factorEnable,'begin')}</wt-form-actions>`;
   const heading = html`<h3 id="authenticator-heading">${c.factorTitle}</h3>`;
+  if (!app.enrollmentPage && !f.loaded) return html`<section class="authenticator" aria-labelledby="authenticator-heading">
+    ${factRow(app, undefined, heading, false, nothing, undefined, f.readFailed ? retrySecurityRead(c, f) : nothing)}
+  </section>`;
   const actions=html`<div class="factor-actions">${button(c.factorReplace,'begin')}${app.enrollmentPage?button(c.factorRegenerate,'regenerate'):nothing}${button(c.factorRemove,'remove')}</div>`;
   return html`<section class="authenticator" aria-labelledby="authenticator-heading">
     ${off ? factRow(app, undefined, heading, false, c.factorOff, undefined, enable) : editable ? factRow(app, undefined, heading, false, c.factorOn, undefined, html`

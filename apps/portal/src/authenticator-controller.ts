@@ -14,6 +14,7 @@ export class AuthenticatorController {
   password='';proofKind:FactorProof['kind']='totp';proofCode='';confirmation='';
   rememberBrowser=false;
   setupFailed=false;
+  readFailed=false;
   pending=false;loaded=false;loadAttempted=false;error:keyof Copy|undefined;
   requiredField:'password'|'proof'|'confirmation'|undefined;
   // Server delays measure elapsed time, including across account and wall-clock changes.
@@ -25,7 +26,7 @@ export class AuthenticatorController {
   #account:string|undefined;#generation=0;#reads=0;#lastRefresh=0;#request:Request;#changed:()=>void;
   constructor(changed:()=>void,request:Request=accountRequest){this.#changed=changed;this.#request=request;}
   #clearInput(){this.password='';this.proofCode='';this.confirmation='';}
-  fence(){this.rememberBrowser=false;this.#generation++;this.pending=false;this.loaded=false;this.loadAttempted=false;this.error=undefined;this.requiredField=undefined;this.challenge=undefined;this.enrolment=undefined;this.status=undefined;this.#clearInput();}
+  fence(){this.readFailed=this.waiting>0;this.rememberBrowser=false;this.#generation++;this.pending=false;this.loaded=false;this.loadAttempted=false;this.error=undefined;this.requiredField=undefined;this.challenge=undefined;this.enrolment=undefined;this.status=undefined;this.#clearInput();}
   account(id:string|undefined,keepSignIn=false){if(id===this.#account)return;this.#account=id;if(!keepSignIn||this.loadAttempted)this.fence();}
   #failure(result:Extract<ApiResult<unknown>,{ok:false}>,change=false,context?:'factor'|'factorSignIn'|'factorVerify'){
     this.#retryUntil=performance.now()+result.retryAfterMs;
@@ -92,13 +93,13 @@ export class AuthenticatorController {
   async load(){if(!this.#account)return;const generation=this.#start();if(generation===undefined)return;
     this.loadAttempted=true;
     const read=++this.#reads,result=await this.#request<FactorStatus>('/authenticator');if(generation!==this.#generation)return;
-    this.pending=false;if(read<this.#lastRefresh){this.#changed();return;}this.loaded=result.ok;if(result.ok)this.status=result.value;else this.#failure(result);this.#changed();}
+    this.pending=false;if(read<this.#lastRefresh){this.#changed();return;}this.readFailed=!result.ok;this.loaded=result.ok;if(result.ok)this.status=result.value;else this.#failure(result);this.#changed();}
   /** Reads the status again without holding up the page. False if that failed, which leaves the page as it was. */
   async reread():Promise<boolean>{
     if(!this.#account||this.waiting)return false;const generation=this.#generation;
     const read=++this.#reads,result=await this.#request<FactorStatus>('/authenticator');if(generation!==this.#generation||read!==this.#reads)return false;
     if(!result.ok)this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
-    else{this.#lastRefresh=read;if(!this.loaded)this.error=undefined;this.status=result.value;this.loaded=true;}
+    else{this.readFailed=false;this.#lastRefresh=read;if(!this.loaded)this.error=undefined;this.status=result.value;this.loaded=true;}
     this.#changed();return result.ok;
   }
   /** Cloud cancels an unfinished set-up when another sign-in method changes. */
