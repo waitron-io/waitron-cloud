@@ -1,3 +1,4 @@
+import type {BankStep} from './billing-bank-step.ts';
 import {CreationRefused} from './billing-method-providers.ts';
 import {randomUUID} from 'node:crypto';
 import type {Pool,PoolClient} from 'pg';
@@ -66,7 +67,8 @@ export async function chargeSumupSandbox({pool,client,scope,chargeId,requestKey}
 type Checkout=Awaited<ReturnType<ReturnType<typeof createSumupSandboxPaymentClient>['open']>>;
 async function runCheckout(store:BillingStore,scope:BillingScope,attempt:PaymentView,checkout:Checkout,reserved:boolean,
  existing:()=>Promise<PaymentView|undefined>,
- observe:(payment:PaymentView,id:string,state:'pending'|'succeeded'|'failed')=>Promise<PaymentView>){
+ observe:(payment:PaymentView,id:string,state:'pending'|'succeeded'|'failed')=>Promise<PaymentView>,
+ offer?:(step:BankStep)=>void){
  let id=attempt.providerPaymentId;
  if(reserved){
   const created=await providerReply(()=>checkout.create());
@@ -83,7 +85,11 @@ async function runCheckout(store:BillingStore,scope:BillingScope,attempt:Payment
    }
    if(bound&&(await store.business(scope)).paymentMethod?.id===attempt.method.id){
     // Only the caller with both committed receipts may issue the processing request.
-    if(await providerReply(()=>checkout.process(created)))return attempt;
+    const step=await providerReply(()=>checkout.process(created));
+    if(step){
+     if(typeof step==='object')offer?.(step);
+     return attempt;
+    }
    }
   }
  }
@@ -93,6 +99,7 @@ async function runCheckout(store:BillingStore,scope:BillingScope,attempt:Payment
  const checkoutId=id;
  const state=await providerReply(()=>checkout.read(checkoutId));
  if(!state||state==='pending')return attempt;
+ if(typeof state==='object'){offer?.(state);return attempt;}
  try{return await observe(attempt,id,state);}catch(error){
   if(!(error instanceof BillingError)||error.code!=='billing_state_conflict')throw error;
   const latest=await existing();
@@ -121,7 +128,7 @@ export async function otherPayment(client:PoolClient,scope:BillingScope,venueId:
 }
 
 export async function collectFirstPayment(pool:Pool,methods:import('./billing-methods.ts').BillingMethodsOptions,
- bill:FirstBill,collect:boolean){
+ bill:FirstBill,collect:boolean,steps:Map<string,BankStep>){
  const {scope,venueId,chargeId,attemptId}=bill,store=new BillingStore(pool);
  const existing=async()=>(await store.payments(scope,chargeId)).find(p=>p.attemptId===attemptId);
  const attempt=await existing();
@@ -131,7 +138,7 @@ export async function collectFirstPayment(pool:Pool,methods:import('./billing-me
  if(attempt.method.provider==='sumup'){
   if(attempt.method.providerAccountId!==methods.sumupAccount||!methods.client.card)return;
   const checkout=await providerReply(()=>methods.client.card!(input));
-  if(checkout)await runCheckout(store,scope,attempt,checkout,collect,existing,observe).catch(refused);
+  if(checkout)await runCheckout(store,scope,attempt,checkout,collect,existing,observe,step=>steps.set(attemptId,step)).catch(refused);
   return;
  }
  if(attempt.method.providerAccountId!==methods.stripeAccount||!methods.client.debit)return;

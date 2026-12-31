@@ -335,3 +335,16 @@ test('a debit needing payer action is not evidence that the bank is processing i
  const f=await fixture(t,(path,value)=>path==='/v1/payment_intents'?{...processing,status:'requires_action'}:value);
  assert.equal(await f.make().debit(debit,'collect'),null);
 });
+
+test('an unsupported bank step stays pending without passing a form to the browser',async t=>{
+ const step={mechanism:'iframe',method:'POST',url:'https://eu-test.oppwa.com/check',payload:{creq:'example'}};
+ let next_step:unknown=step;
+ const f=await fixture(t,(path,value)=>path===paymentPath?{...pendingCheckout,next_step}:value);
+ const checkout=await (await f.make().prepare(savedPayment.method)).card(savedPayment);
+ assert.deepEqual(await checkout.read('checkout_payment'),step);
+ for(const bad of [{mechanism:'redirect'},{method:'GET'},{url:'https://eu-test.oppwa.com.example.org/'},{payload:{creq:5}}]){
+  next_step={...step,...bad};
+  assert.equal(await checkout.process('checkout_payment'),true);
+  assert.equal(await checkout.read('checkout_payment'),'pending');
+ }
+});

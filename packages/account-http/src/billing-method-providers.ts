@@ -1,3 +1,4 @@
+import {validBankStep,type BankStep} from './billing-bank-step.ts';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import type {ProviderMethod} from '@waitron-cloud/registration';
 import {parseTestBillingProviderAccount} from './config.ts';
@@ -265,6 +266,10 @@ function sumupPaymentClient(sumupKey:string,fetcher:typeof fetch,checkedAccount?
     async process(id:string){
      const result=object(await request('/checkouts/'+checkoutId(id),{payment_type:'card',token,customer_id:customerId,
       credentials_on_file:customerReturnUrl?{initiator:'customer'}:undefined},'PUT'));
+     if(customerReturnUrl&&validBankStep(result.next_step)){
+      match(result,id);
+      return result.next_step;
+     }
      return result.next_step!=null;
     },
     async find(){
@@ -273,8 +278,9 @@ function sumupPaymentClient(sumupKey:string,fetcher:typeof fetch,checkedAccount?
      const matches=list.map(object).filter(checkout=>checkout.checkout_reference===attemptId);
      return matches.length===1?checkoutId(match(matches[0]).id):null;
     },
-    async read(id:string):Promise<'pending'|'succeeded'|'failed'>{
+    async read(id:string):Promise<'pending'|'succeeded'|'failed'|BankStep>{
      const checkout=match(await request('/checkouts/'+checkoutId(id)),id);
+     if(customerReturnUrl&&validBankStep(checkout.next_step))return checkout.next_step;
      if(checkout.next_step!=null||checkout.status==='PENDING')return 'pending';
      if(checkout.status==='PAID')return 'succeeded';
      check(checkout.status==='FAILED'||checkout.status==='EXPIRED');

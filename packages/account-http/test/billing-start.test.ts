@@ -326,6 +326,32 @@ test('a refused card stops service and a same-day retry pays the same bill once'
  assert.notEqual(attempts.rows[0].request_key,attempts.rows[1].request_key);
 });
 
+test('Start and Refresh offer the same bank form until payment without processing twice',async()=>{
+ const f=await expiredCard(25);
+ const step={mechanism:'iframe',method:'POST',url:'https://eu-test.oppwa.com/check',payload:{creq:'example'}};
+ let checkout={},paid=false,writes=0;
+ const client=createTestBillingMethodClient({stripeKey:'sk_test_synthetic',sumupKey:'sandbox',portalOrigin:'https://cloud.example.test',
+  fetcher:async(input,init)=>{
+   if(String(input).endsWith('/me'))return Response.json({merchant_profile:{merchant_code:'MSYNTHETIC',extdev:true}});
+   if(init?.method==='POST'){
+    writes++;
+    checkout={...JSON.parse(String(init.body)),id:'bank_checkout',status:'PENDING'};
+    return Response.json(checkout);
+   }
+   if(init?.method==='PUT')writes++;
+   return Response.json(paid?{...checkout,status:'PAID'}:{...checkout,next_step:step});
+  }});
+ const target=app(f,f.p,true,db.pool,undefined,client);
+ const read=async()=> (await (await request(target,f.session,'/api/account/billing/read',{})).json()).venues[0].firstPayment;
+ const started=await request(target,f.session,choose,{dueNowCents:'1210',venueId:f.venueId});
+ const pending={state:'pending',grossCents:1210,bankStep:step};
+ assert.deepEqual((await started.json()).venues[0].firstPayment,pending);
+ assert.deepEqual(await read(),pending);
+ paid=true;
+ assert.deepEqual(await read(),{state:'succeeded',grossCents:1210});
+ assert.equal(writes,2);
+});
+
 test('Refresh reads a pending card without processing it again or granting service early',async()=>{
  const f=await expiredCard();
  const first=await f.post(choose);

@@ -1,3 +1,4 @@
+import type {BankStep} from './billing-bank-step.ts';
 import {refreshDeadline} from './billing-method-providers.ts';
 import {collectFirstPayment,otherPayment,type FirstBill} from './billing-sandbox-payment.ts';
 import {organisationScopeSql} from '@waitron-cloud/identity';
@@ -25,7 +26,7 @@ type ConnectedPrice={currency:'EUR';netCents:number;grossCents:number};
 type MethodPanel={lastFour?:string;selected:'card'|'direct_debit'|null;setup:{kind:'card'|'direct_debit';state:'pending'|'failed'|'verified'}|null};
 type BackupDates={effectiveEndAt:string;deadlineAt:string};
 type ExitState={revision:number;blocked:boolean;effective_end_at:Date|null;deadline_at:Date|null};
-export type BillingAccountView={venues:{venueId:string;venueName?:string;level:BillingLevel;trial:TrialView|null;endedTrialLastDay?:string;lastTrialWeek?:true;canStartTrial:boolean;planChosen?:boolean;planEnded?:true;debitSentOn?:string;debitLastDay?:string;stoppingOn?:string;planChangeUnavailable?:true;stoppedLastDay?:string;sharedLastDay?:string;paymentPending?:true;dueNowCents?:number;firstPayment?:{grossCents:number;state:string};lastPaidDay?:string;connectedPrice?:ConnectedPrice;paymentMethods?:MethodPanel;taxProfile?:TaxProfile;backupEnd?:BackupDates&{scheduled:boolean}}[]};
+export type BillingAccountView={venues:{venueId:string;venueName?:string;level:BillingLevel;trial:TrialView|null;endedTrialLastDay?:string;lastTrialWeek?:true;canStartTrial:boolean;planChosen?:boolean;planEnded?:true;debitSentOn?:string;debitLastDay?:string;stoppingOn?:string;planChangeUnavailable?:true;stoppedLastDay?:string;sharedLastDay?:string;paymentPending?:true;dueNowCents?:number;firstPayment?:{grossCents:number;state:string;bankStep?:BankStep};lastPaidDay?:string;connectedPrice?:ConnectedPrice;paymentMethods?:MethodPanel;taxProfile?:TaxProfile;backupEnd?:BackupDates&{scheduled:boolean}}[]};
 function denied():never{throw new AccountHttpError(403,'permission_denied');}
 function conflict():never{throw new AccountHttpError(409,'conflict');}
 async function verified(client:PoolClient,accountId:string):Promise<void>{
@@ -188,7 +189,7 @@ async function changeConnectedPlan(client:PoolClient,store:BillingStore,row:Venu
    lapsedOn:null,scheduledLevel:keep?null:'registered',scheduledOn:keep?null:until}});
  await client.query('UPDATE billing_venues SET plan_chosen=$4 WHERE organisation_id=$1 AND legal_business_id=$2 AND venue_id=$3',[...args,keep]);
 }
-async function readView(client:PoolClient,accountId:string,methodsEnabled=false,backupEndEnabled=false,pending?:FirstBill[]):Promise<BillingAccountView>{
+async function readView(client:PoolClient,accountId:string,methodsEnabled=false,backupEndEnabled=false,pending?:FirstBill[],steps?:Map<string,BankStep>):Promise<BillingAccountView>{
  await verified(client,accountId);
  const venues=(await client.query<ListedVenueRow>(`SELECT v.id,v.organisation_id,v.legal_business_id,v.environment,v.display_name,v.setup_address,b.plan_chosen,
   EXISTS(SELECT 1 FROM data_lifecycles WHERE venue_id=v.id AND state<>'active') AS cancelled FROM venues v
@@ -249,6 +250,7 @@ async function readView(client:PoolClient,accountId:string,methodsEnabled=false,
    ORDER BY c.renewal_date DESC,(a.state='pending') DESC,e.occurred_at DESC LIMIT 1`,
    [scope.organisationId,scope.legalBusinessId,row.id])).rows[0]:undefined;
   if(first?.state==='pending')pending?.push({scope,venueId:row.id,chargeId:first.id,attemptId:first.attempt});
+  const bankStep=first?.state==='pending'?steps?.get(first.attempt):undefined;
   const from=trial?.endsOn??today;
   const shownPrice=first?.state==='failed'&&first.renewal_date===from
    ?{currency:'EUR' as const,netCents:Number(first.net_cents),grossCents:Number(first.gross_cents)}:trial?await readConnectedPrice(client,row.id,from):connectedPrice;
@@ -275,7 +277,7 @@ async function readView(client:PoolClient,accountId:string,methodsEnabled=false,
    ...(stopped?{stoppedLastDay:addDays(stopped.due,-1)}:{}),
    ...(sharedLastDay?{sharedLastDay}:{}),
    ...(paymentMethods&&!unavailable&&venue.scheduledLevel==='registered'&&venue.scheduledOn?{stoppingOn:addDays(venue.scheduledOn,-1)}:{}),
-   ...(!trial&&first?.plan_ended&&venue.level==='registered'?{planEnded:true as const}:{}),...(paymentPending?{paymentPending:true as const}:{}),...(dueNowCents===undefined?{}:{dueNowCents}),...(first?{firstPayment:{grossCents:Number(first.gross_cents),state:first.state},
+   ...(!trial&&first?.plan_ended&&venue.level==='registered'?{planEnded:true as const}:{}),...(paymentPending?{paymentPending:true as const}:{}),...(dueNowCents===undefined?{}:{dueNowCents}),...(first?{firstPayment:{grossCents:Number(first.gross_cents),state:first.state,...(bankStep?{bankStep}:{})},
    ...(until?{lastPaidDay:addDays(until,-1)}:{})}:{}),...(row.environment==='test'&&shownPrice?{connectedPrice:shownPrice}:{}),
    ...(paymentMethods?{paymentMethods,planChosen:row.plan_chosen??false}:{}),...(taxProfile?{taxProfile}:{}),venueId:row.id,...(row.display_name?{venueName:row.display_name}:{}),level:effectiveVenueLevel(venue.level,history.trials,today),
    ...(backupEnd?{backupEnd}:{}),trial,
@@ -308,9 +310,10 @@ export async function billingAccountResponse(c:Context,options:{pool:Pool;origin
   const value=body[field]!;if(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(value)||!value.trim()||value.trim().length>limit)throw new AccountHttpError(400,'invalid_input');
   body[field]=value.trim();
  }
+ const steps=new Map<string,BankStep>();
  const read=(pending?:FirstBill[])=>transaction(pool,async client=>{
   const session=await resolveSession(client,token,proof);if(session.accountId!==initial.accountId)denied();
-  const view=await readView(client,session.accountId,!!options.methods,options.backupEndEnabled,pending);await resolveSession(client,token,proof);return view;
+  const view=await readView(client,session.accountId,!!options.methods,options.backupEndEnabled,pending,steps);await resolveSession(client,token,proof);return view;
  });
  try{
   if(schedule)return c.json(await transaction(pool,client=>scheduleBackupEnd(client,new LifecycleStore(pool),initial.accountId,token,proof.csrfToken,body.venueId!,body.trialEndsOn!)));
@@ -362,8 +365,8 @@ export async function billingAccountResponse(c:Context,options:{pool:Pool;origin
      // Verify the provider outside the locks, then repeat admission before reserving any payment.
      const checked=await methods.client.prepare!(reserved);
      const bill=await save(reserved.methodId);
-     if(bill&&'attemptId' in bill)await collectFirstPayment(pool,{...methods,client:{...methods.client,...checked}},bill,true);
-    }else await collectFirstPayment(pool,methods,reserved,true);
+     if(bill&&'attemptId' in bill)await collectFirstPayment(pool,{...methods,client:{...methods.client,...checked}},bill,true,steps);
+    }else await collectFirstPayment(pool,methods,reserved,true,steps);
    }
    return c.json(await read());
   }
@@ -372,7 +375,7 @@ export async function billingAccountResponse(c:Context,options:{pool:Pool;origin
    const view=await read(pending);
    for(const bill of pending){
     if(deadline.aborted)return c.json(view);
-    try{await refreshDeadline.run(deadline,()=>collectFirstPayment(pool,options.methods!,bill,false));}
+    try{await refreshDeadline.run(deadline,()=>collectFirstPayment(pool,options.methods!,bill,false,steps));}
     catch(error){
      if(!(error instanceof Error&&error.message==='billing_methods.provider_mismatch'))throw error;
     }
