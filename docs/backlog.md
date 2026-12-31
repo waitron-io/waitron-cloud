@@ -427,7 +427,7 @@ final-write handover and automatic appliance setup remain open; see the
 ## Translate all: approved design, implementation still open
 
 Before using [version 2 jobs](waitron-integration-contract.md#translate-all-version-1),
-update consent for descriptions and single items, connect Waitron and run the owner's
+connect Waitron and run the owner's
 quality and cost trial for descriptions, repeats and main-language improvements.
 
 Keep translation off until the remaining Cloud, joint Waitron and release checks,

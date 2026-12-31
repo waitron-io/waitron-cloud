@@ -47,7 +47,9 @@ Remaining work:
   (offline preparation is built) and the other kinds of name, including image names, set-menu
   wording and Voids and comps reasons. Check whether the menu placeholder rule leaves valid
   names blank. The external grading bridge is unqualified. Run no real-key trials in autonomous
-  work. The consent wording awaits the owner.
+  work. The portal describes what is sent for a single translation or the whole menu,
+  including descriptions and reasons for cancellations and discounts. The owner reviews both
+  languages before the wording lands.
 - **Commercial and production gates.** Pricing, billing and the replacement monthly allowance
   are required before the first live venue. Provider processing/residency and retention
   decisions, consent wording, production key custody and deployment remain open. Suggestions

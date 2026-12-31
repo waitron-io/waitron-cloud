@@ -7,7 +7,8 @@ must save every page before releasing the job. The
 [wire contract](../../docs/waitron-integration-contract.md#translate-all-version-1)
 defines signatures, request limits, cursor paging and refusals.
 
-Keep version 2 jobs off the test box until the consent wording covers descriptions.
+Before you send a version 2 job on the test box, check that the portal shows the
+consent wording that covers descriptions.
 Version 1 requests missing names. Version 2 also accepts descriptions and a list of
 saved languages to suggest again. The worker keeps name families together. It sends
 descriptions separately with their names for context. It starts another batch past
