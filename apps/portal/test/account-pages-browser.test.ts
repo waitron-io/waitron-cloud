@@ -182,9 +182,9 @@ test('an active authenticator and a passkey share one recovery count and replace
   assert.ok(await remove.evaluate(el => el.matches(':focus')));
   await page.keyboard.press('Escape');
   assert.equal(await remove.count(), 0);
-  const replace = page.getByRole('button', {name: 'New recovery codes', exact: true});
+  const replace = page.getByRole('button', {name: 'Replace recovery codes', exact: true});
   await replace.waitFor();
-  assert.equal(await page.locator('.venue-fact').filter({has: replace}).getByText('Unused recovery codes: 7', {exact: true}).count(), 1);
+  assert.equal(await page.locator('.venue-fact').filter({has: replace}).getByText('Recovery codes 7 left', {exact: true}).count(), 1);
   await replace.click();
   await windowButton(page, 'Replace codes').waitFor();
   const settings = page.getByRole('dialog', {name: 'Account settings'});

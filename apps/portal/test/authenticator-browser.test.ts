@@ -68,7 +68,7 @@ for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark
     await authority(codes[1]);await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.factorReplace,exact:true}).click();const replacement=await page.locator('.factor-secret').textContent();assert.ok(replacement);
     await authority(codes[2]);await page.locator('input[name=factorConfirmation]').fill(totp(replacement));await page.getByRole('button',{name:c.factorActivate,exact:true}).click();await page.getByText(c.factorChanged,{exact:true}).waitFor();assert.equal(await page.locator('.factor-codes code').count(),0);
     stage('regenerate recovery codes');
-    await login();await recovery(codes[3]!);await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);await authority(codes[4]);await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.factorRegenerate,exact:true}).click();await windowButton(page,c.factorReplaceCodes).click();codes=await save();
+    await login();await recovery(codes[3]!);await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);await authority(codes[4]);await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.codesReplaceLabel,exact:true}).click();await windowButton(page,c.factorReplaceCodes).click();codes=await save();
     // Expire only the fixture’s minute windows to continue the long journey under unchanged budgets.
     const expireRateWindows=async()=>{
       const expiredRateKeys=['all-ip','login-ip'].map(scope=>createHmac('sha256',Buffer.from(f.db.rateKey,'hex')).update(JSON.stringify([scope,'127.0.0.1'])).digest('hex'));
@@ -94,11 +94,11 @@ for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark
     await closeAccountSettings(page, c);await openAccountMenu(page);await page.getByRole('button',{name:c.signout,exact:true}).click();await page.getByRole('button',{name:c.passkeySignIn,exact:true}).click();await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);
     stage('lose regeneration reply');
     // Losing the committed reply never fetches old raw codes; fresh authority can regenerate them.
-    f.loseAccountReply('/authenticator/regenerate');await authority(codes[3],newPassword);await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.factorRegenerate,exact:true}).click();await windowButton(page,c.factorReplaceCodes).click();
+    f.loseAccountReply('/authenticator/regenerate');await authority(codes[3],newPassword);await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.codesReplaceLabel,exact:true}).click();await windowButton(page,c.factorReplaceCodes).click();
     await page.getByText(c.factorChangeUncertain,{exact:true}).waitFor().catch(async error=>{throw new Error(JSON.stringify({factor:(await f.db.pool.query('SELECT version FROM cloud_authenticator_factors WHERE account_id=$1',[owner.id])).rows,endedSessions:(await f.db.pool.query('SELECT count(*) FROM cloud_sessions WHERE account_id=$1 AND ended_at IS NULL',[owner.id])).rows,outcomes:outcomes.slice(-8),heading:await page.locator('h1').textContent(),alerts:await page.locator('[role=alert]').allTextContents()}),{cause:error});});assert.equal(await page.locator('.factor-codes code').count(),0);
     stage('sign in and regenerate again');
     await page.getByRole('button',{name:c.passkeySignIn,exact:true}).click();await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);await page.locator('.authenticator').getByText(c.factorSetUp,{exact:true}).waitFor();
-    await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.factorRegenerate,exact:true}).click();await windowButton(page,c.factorReplaceCodes).click();codes=await save();
+    await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.codesReplaceLabel,exact:true}).click();await windowButton(page,c.factorReplaceCodes).click();codes=await save();
     for(const loss of ['whole','body'] as const){
       stage(`lose login reply: ${loss}`);
       await login(newPassword);await page.getByText(c.factorLoginHelp,{exact:true}).waitFor();f.loseAccountReply('/login/factor',loss);await recovery(codes[loss==='whole'?0:1]!);

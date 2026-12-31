@@ -54,9 +54,9 @@ for(const locale of ['en','es'] as const)test(`${locale}: New recovery codes ref
    return route.fulfill(json?{json}:{status:503,json:{error:'temporarily_unavailable'}});
   });
   await page.goto('https://portal.test/account/settings');await page.addScriptTag({content:bundle.outputFiles[0]!.text});
-  const codes=page.getByRole('button',{name:c.factorRegenerate,exact:true});
+  const codes=page.getByRole('button',{name:locale==='en'?'Add recovery codes':'Añadir códigos de recuperación',exact:true});
   await codes.waitFor();
-  assert.equal(await page.locator('.venue-fact').filter({has:codes}).getByText(c.factorRemaining+' 0',{exact:true}).count(),1);
+  assert.equal(await page.locator('.venue-fact').filter({has:codes}).getByText(locale==='en'?'Recovery codes None':'Códigos de recuperación Ninguno',{exact:true}).count(),1);
   await codes.click();await windowButton(page,c.factorAddCodes).click();
   await page.locator('.action-window').getByRole('alert').getByText(c.actionProofUnavailable,{exact:true}).waitFor();
  }finally{await browser.close();}

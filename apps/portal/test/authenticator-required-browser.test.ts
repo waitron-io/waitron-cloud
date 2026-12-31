@@ -64,7 +64,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     }
     if(login)await page.locator('input[name=factorProof]').fill(flow.missing==='proof'?' \t ':'123 456');
     writes.length=0;
-    const label=login?c.factorVerify:flow.action==='begin'?(flow.active?c.factorReplace:c.factorEnable):flow.action==='remove'?c.factorRemove:flow.action==='regenerate'?c.factorRegenerate:c.factorActivate;
+    const label=login?c.factorVerify:flow.action==='begin'?(flow.active?c.factorReplace:c.factorEnable):flow.action==='remove'?c.factorRemove:flow.action==='regenerate'?c.codesReplaceLabel:c.factorActivate;
     if(flow.action==='activate'&&flow.active)await page.locator('input[name=factorConfirmation]').press('Enter');
     else await page.getByRole('button',{name:label,exact:true}).click();
     const message=flow.missing==='password'?c.requiredPassword:locale==='en'?'Enter your code.':'Introduce tu código.';

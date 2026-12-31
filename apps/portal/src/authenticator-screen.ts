@@ -53,12 +53,13 @@ function recoveryRow(app: PortalApp) {
   const c = app.copy, f = app.authenticator;
   const passkeyOnly = !f.status?.active && f.loaded && app.passkeys.passkeys.length > 0;
   if (app.enrollmentPage || (!f.status?.active && !passkeyOnly)) return nothing;
+  const count = f.status?.recoveryCodesRemaining ?? 0;
+  const left = count ? c.codesLeft.replace('{count}', String(count)) : c.codesNone;
   const replace = passkeyOnly || (f.status?.available && !f.enrolment)
-    ? html`<wt-button .disabled=${f.pending || !!f.waiting || (passkeyOnly && app.passkeys.pending)} .loading=${f.pending}
-        @click=${(event: Event) => app.askFactor('regenerate', passkeyOnly, event.currentTarget as HTMLElement)}>${c.factorRegenerate}</wt-button>`
+    ? html`<wt-button aria-label=${count ? c.codesReplaceLabel : c.codesAddLabel} .disabled=${f.pending || !!f.waiting || (passkeyOnly && app.passkeys.pending)} .loading=${f.pending}
+        @click=${(event: Event) => app.askFactor('regenerate', passkeyOnly, event.currentTarget as HTMLElement)}>${count ? c.codesReplace : c.codesAdd}</wt-button>`
     : nothing;
-  return html`${passkeyOnly ? html`<p class="help">${c.accountRecoveryHelp}</p>` : nothing}
-    ${factRow(app, undefined, c.factorRemaining, false, f.status?.recoveryCodesRemaining ?? 0, undefined, replace)}`;
+  return factRow(app, undefined, c.factorCodesLabel, false, left, undefined, replace);
 }
 
 export function authenticatorAccountScreen(app:PortalApp){const c=app.copy,f=app.authenticator;

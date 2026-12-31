@@ -159,6 +159,7 @@ button:disabled { cursor: default; opacity: .6; }
 .account-settings [aria-selected=true] { color: var(--wt-color-text); border-color: var(--wt-color-primary); }
 #account-security-heading { position: absolute; clip-path: inset(50%); margin: 0; }
 .account-settings section h3 { font-size: var(--wt-font-size-lg); margin-block: var(--wt-space-5) var(--wt-space-2); }
+.account-settings .authenticator > .venue-fact > wt-button { margin-inline-start: auto; }
 .account-settings .venue-fact h3 { font: inherit; margin: 0; }
 .account-settings :is(.passkeys, .authenticator) > .venue-fact { flex-wrap: wrap; gap: var(--wt-space-2); }
 :is(.passkeys, .authenticator) > .venue-fact .in-place { flex: 1 1 8rem; min-width: 0; margin: 0; }

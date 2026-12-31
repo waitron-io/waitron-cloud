@@ -183,7 +183,7 @@ async function accountPage(browser: Awaited<ReturnType<typeof chromium.launch>>,
   const removeKey = (name: string) => page.locator('.passkeys').getByRole('button', {name: `${c.passkeyRemove} · ${name}`, exact: true});
   const edit = page.locator('#edit-authenticator');
   return {page, c, cloud, writes, dialog, removeKey, removeApp: {click: async () => { await edit.click(); await page.locator('.authenticator').getByRole('button', {name: c.factorRemove, exact: true}).click(); }},
-    newCodes: page.getByRole('button', {name: c.factorRegenerate, exact: true}).first(), press: (name: string) => windowButton(page, name).click(),
+    newCodes: page.getByRole('button', {name: codes === 0 ? c.codesAddLabel : c.codesReplaceLabel, exact: true}).first(), press: (name: string) => windowButton(page, name).click(),
     /** What the window says once it has read everything again. */
     says: async () => { await page.getByRole('dialog').waitFor(); await page.waitForFunction(() => (window as any).app.action?.request.ready()); return (await dialog.locator('p').allTextContents()).map(text => text.trim()); }};
 }
@@ -442,7 +442,7 @@ test('a passkey removed in another browser is not counted as one of the others',
 }));
 
 test('an app removed elsewhere is not offered as the way in, and the loss of the codes is said', () => realOwner(async ({f, id, page, passkeys, app, recoveryCodes, go, ask, confirm, count}) => {
-  await passkeys(1); await app(); await recoveryCodes(); await go(); await page.locator('.authenticator').getByText(`${translations.en.factorRemaining} 10`, {exact: true}).waitFor();
+  await passkeys(1); await app(); await recoveryCodes(); await go(); await page.locator('.authenticator').getByText('Recovery codes 10 left', {exact: true}).waitFor();
   await page.locator('#edit-authenticator').click();
   await page.keyboard.press('Escape');
   // The app's own removal ends every session; its row alone leaves this page open.
@@ -466,7 +466,7 @@ test('removing a passkey drops the app set-up that the server has cancelled, and
   await f.db.pool.query('UPDATE cloud_factor_recovery_codes SET consumed_at=clock_timestamp() WHERE account_id=$1 AND code_hash=(SELECT min(code_hash) FROM cloud_factor_recovery_codes WHERE account_id=$1)', [id]);
   await confirm(); assert.equal(await count('cloud_factor_enrolments WHERE account_id=$1 AND consumed_at IS NULL'), 0);
   await page.locator('.factor-secret').waitFor({state: 'detached'}); assert.equal(await page.locator('.authenticator canvas').count(), 0);
-  await page.locator('.authenticator').getByText(`${c.factorRemaining} 9`, {exact: true}).waitFor();
+  await page.locator('.authenticator').getByText('Recovery codes 9 left', {exact: true}).waitFor();
 }));
 
 test('after losing both replies the next removal check clears the cancelled app setup', () => realOwner(async ({f, c, context, page, dialog, passkeys, app, go}) => {

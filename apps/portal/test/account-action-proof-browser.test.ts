@@ -34,7 +34,7 @@ test('Account checks email, passkey, app and recovery inside the requested actio
   assert.equal(await page.locator('.factor-secret').count(),0,'adding the passkey ends the unfinished setup');
   assert.equal((await f.db.pool.query('SELECT action_proved_at IS NOT NULL AS fresh FROM cloud_sessions WHERE account_id=$1 AND ended_at IS NULL',[id])).rows[0].fresh,true,'adding a key preserves this session window');
   await f.db.pool.query("UPDATE cloud_sessions SET action_proved_at=clock_timestamp()-interval '11 minutes' WHERE account_id=$1",[id]);await page.reload();
-  await page.getByRole('button',{name:c.factorRegenerate,exact:true}).click();
+  await page.getByRole('button',{name:c.codesAddLabel,exact:true}).click();
   const confirm=windowButton(page,c.factorAddCodes);
   await page.route('**/api/account/action-proof/passkey/verify',route=>route.fulfill({status:403,json:{error:'proof_required'}}));
   await confirm.click();await dialog.locator('[role=alert]').waitFor();

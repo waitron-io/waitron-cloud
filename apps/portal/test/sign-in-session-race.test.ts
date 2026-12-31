@@ -63,7 +63,7 @@ for (const mode of ['password after removal', 'passkey after lost regeneration']
       if (lost) f.loseAccountReply('/authenticator/regenerate');
 
       if (!lost) await page.locator('#edit-authenticator').click();
-      await page.getByRole('button', {name: lost ? c.factorRegenerate : c.factorRemove, exact: true}).click(); await windowButton(page, lost ? c.factorReplaceCodes : c.factorRemove).click();
+      await page.getByRole('button', {name: lost ? c.codesReplaceLabel : c.factorRemove, exact: true}).click(); await windowButton(page, lost ? c.factorReplaceCodes : c.factorRemove).click();
       await page.getByText(lost ? c.factorChangeUncertain : c.factorRemoved, {exact: true}).waitFor(); await sessionEntered.promise;
       assert.equal((await f.db.pool.query('SELECT count(*) FROM cloud_sessions WHERE account_id=$1 AND ended_at IS NULL', [owner.id])).rows[0].count, '0');
       const path = lost ? '/api/account/passkeys/authentication/options' : '/api/account/login';
@@ -230,7 +230,7 @@ async function factorChange(t: Parameters<typeof setup>[0], action: 'activate' |
     committed.resolve(); await reply.promise; await route.fulfill({response});
   });
   if (action === 'remove') await page.locator('#edit-authenticator').click();
-  const name = {activate: c.factorActivate, regenerate: c.factorRegenerate, remove: c.factorRemove}[action];
+  const name = {activate: c.factorActivate, regenerate: c.codesAddLabel, remove: c.factorRemove}[action];
   const opener = page.getByRole('button', {name, exact: true});
   if (action !== 'activate') {
     // The opener reports activity too. Its answer must not stand in for the confirmation's.
