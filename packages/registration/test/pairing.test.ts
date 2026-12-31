@@ -115,14 +115,15 @@ test('an abandoned setup does not keep a named business out of Connect', async (
     {legalName: 'Registered SL', countryCode: 'ES', taxNumber: 'B12345678'});
   const registered = account.businesses.find(business => business.taxNumber === 'B12345678');
   assert.ok(registered);
+  assert.notEqual(registered.organisationId, provisional.organisationId);
   assert.deepEqual({groups: account.organisations.map(group => group.name), choices: await store.businesses(owner.token)}, {
-    groups: ['Registered SL'],
-    choices: [{organisationId: provisional.organisationId, organisationName: 'Registered SL',
+    groups: ['Registered SL', null],
+    choices: [{organisationId: registered.organisationId, organisationName: 'Registered SL',
       legalBusinessId: registered.id, legalBusinessName: 'Registered SL', countryCode: 'ES'}],
   });
 });
 
-test('saving from a different box can name the group after abandoned setup', async () => {
+test('saving from a different box creates a separate group after abandoned setup', async () => {
   const owner = await freshSetupOwner();
   const setup = new SetupPairingStore(db.pool);
   const first = await boundSetupBox(setup, 'B12345678', 'Café Sol', {version: 5, accountId: owner.accountId});
@@ -131,8 +132,9 @@ test('saving from a different box can name the group after abandoned setup', asy
   assert.equal(second.redeemed.provisionalRegistration, undefined);
 
   const {registration} = await setup.complete(second.complete, second.settings, 'ES');
+  assert.notEqual(registration.organisationId, first.redeemed.provisionalRegistration.organisationId);
   assert.deepEqual(await store.businesses(owner.token), [{
-    organisationId: first.redeemed.provisionalRegistration.organisationId, organisationName: 'Café Luna SL',
+    organisationId: registration.organisationId, organisationName: 'Café Luna SL',
     legalBusinessId: registration.legalBusinessId, legalBusinessName: 'Café Luna SL', countryCode: 'ES',
   }]);
 });
@@ -831,10 +833,12 @@ test('an owner who picks another of their businesses is refused, and the owner a
   assert.equal(Object.hasOwn(await approve(box),'refusal'),false);assert.equal(await refusal(box),undefined);
   const done=await store.complete(completion(box));assert.equal(Object.hasOwn(done,'refusal'),false);assert.equal(done.registration!.venueId,old.venueId);
 });
-test('the box is told when the owner picks another legal business in the same organisation',async()=>{
-  const old=await connectedBox(),business=randomUUID();await end(old.installationId);
-  await db.pool.query("INSERT INTO legal_businesses(id,organisation_id,name,country_code) VALUES($1,$2,'Third SL','ES')",[business,owner.organisationId]);
+test('crossed group and business IDs are refused before a valid wrong choice tells the box',async()=>{
+  const old=await connectedBox(),second=await secondBusiness();await end(old.installationId);
+  const [,business]=second;
   const box=await asking(old.venueId);await assert.rejects(pick(box,[owner.organisationId,business]),/permission_denied/);
+  assert.equal(await refusal(box),undefined);
+  await assert.rejects(pick(box,second),/permission_denied/);
   assert.equal(await refusal(box),'venue_in_other_business');
 });
 test('picking the right business clears the note even when that approval is refused',async()=>{

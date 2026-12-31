@@ -246,7 +246,7 @@ test('plan_lock_order_survives_pairing_replacement_and_two_installations',async(
   await waitForQuery('SELECT i.id FROM installations i JOIN venues v%');
   // Pairing and new organisation references can finish while the setter waits on an installation.
   await reg.complete(pendingBinding);
-  await transaction(db.pool,async client=>{await client.query("SET LOCAL lock_timeout='500ms'");await client.query('INSERT INTO legal_businesses(id,organisation_id) VALUES($1,$2)',[randomUUID(),a.organisationId]);});
+  await transaction(db.pool,async client=>{await client.query("SET LOCAL lock_timeout='500ms'");await client.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",[randomUUID(),a.organisationId,a.legalBusinessId]);});
  } finally {await blocker.query('ROLLBACK');blocker.release();}
  await change;
  assert.equal((await db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[second.installationId])).rows[0].configuration_revision,1);

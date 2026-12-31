@@ -186,13 +186,13 @@ function observeTransactions(afterQuery:(sql:string)=>Promise<void>):Pool{
 }
 
 test('an already verified shortcut refuses a venue moved after its first read in the final transaction',async()=>{
- const f=await owner(),p=provider(),original=app(f,p),nextBusiness=randomUUID();
+ const f=await owner(),p=provider(),original=app(f,p),nextBusiness=await owner();
  await request(original,f.session,start,{venueId:f.venueId,kind:'card'});await request(original,f.session,verify,{venueId:f.venueId});
- await db.pool.query('INSERT INTO legal_businesses(id,organisation_id) VALUES($1,$2)',[nextBusiness,f.organisationId]);
+ await db.pool.query('UPDATE organisation_memberships SET account_id=$1 WHERE organisation_id=$2',[f.accountId,nextBusiness.organisationId]);
  let reads=0;const calls=p.calls.length;
  const pool=observeTransactions(async sql=>{
   if(sql==='SELECT id,organisation_id,legal_business_id,environment FROM venues WHERE id=$1'&&++reads===2)
-   await db.secondPool.query('UPDATE venues SET legal_business_id=$1 WHERE id=$2',[nextBusiness,f.venueId]);
+   await db.secondPool.query('UPDATE venues SET legal_business_id=$1,organisation_id=$2 WHERE id=$3',[nextBusiness.legalBusinessId,nextBusiness.organisationId,f.venueId]);
  });
  const response=await request(app(f,p,true,pool),f.session,verify,{venueId:f.venueId});
  assert.equal(reads,2);assert.equal(response.status,403);assert.equal(p.calls.length,calls);assert.equal((await current(f)).paymentMethod?.kind,'card');
