@@ -65,11 +65,11 @@ export async function createDemoOrganisation(client: PoolClient, accountId: stri
   return insertOwnedOrganisation(client, accountId, name);
 }
 
-export async function insertOwnedOrganisation(client: PoolClient, accountId: string, name: string | null) {
+export async function insertOwnedOrganisation(client: PoolClient, accountId: string, name: string | null, ownerSince: string | null = null) {
   const id = randomUUID();
   await client.query('INSERT INTO organisations(id,name) VALUES ($1,$2)', [id, name]);
   await client.query(`INSERT INTO organisation_memberships(account_id,organisation_id,can_register_venues,is_owner,owner_since)
-    VALUES ($1,$2,true,true,clock_timestamp())`, [accountId, id]);
+    VALUES ($1,$2,true,true,COALESCE($3::timestamptz,clock_timestamp()))`, [accountId, id, ownerSince]);
   return id;
 }
 

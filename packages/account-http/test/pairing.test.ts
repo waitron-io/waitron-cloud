@@ -1842,7 +1842,7 @@ test('simultaneous signed starts leave exactly one usable request', async t => {
   assert.equal((await boxes[replies.findIndex(r=>r.ok)]!.call('complete')).status,200);
 });
 
-async function pendingTransfer() {
+async function pendingTransfer(group=owner.organisationId) {
   const email='recipient@example.test', signup=new SignupStore(db.pool,db.outbox);
   await signup.request(email);
   const recipient=await signup.complete((await signupVerification(db,email)).token,
@@ -1850,7 +1850,7 @@ async function pendingTransfer() {
   const session=await transaction(db.pool,c=>login(c,{email,password}));
   await prepareConnectionProof(db.pool,recipient.accountId,session.token);
   const store=new OwnerTransferStore(db.secondPool,db.outbox);
-  const offer=await store.create(/__Host-cloud_session=([^;]+)/.exec(cookie)![1]!,csrf,owner.organisationId,email,'es');
+  const offer=await store.create(/__Host-cloud_session=([^;]+)/.exec(cookie)![1]!,csrf,group,email,'es');
   return {store,offer,session};
 }
 
@@ -1862,6 +1862,40 @@ test('a transaction started before the invitation adds its business after it',as
   });
   const headers={origin,cookie:'__Host-cloud_session='+session.token,'x-csrf-token':session.csrfToken};
   await answers(await request('/api/account/owner-transfers/accept',{id:offer.id},headers),409,'transfer_businesses_changed');
+});
+
+test('Go live refuses a pending transfer of the destination at start and completion',async()=>{
+  const source=await preparationInstallation(),box=goLive(source);
+  const group=randomUUID();
+  await db.pool.query("INSERT INTO organisations(id,name) VALUES($1,'Destination')",[group]);
+  await db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner,can_register_venues,owner_since) VALUES($1,$2,true,true,now())',[owner.accountId,group]);
+  await db.pool.query("INSERT INTO legal_businesses(id,organisation_id,name,country_code,tax_number) VALUES($1,$2,'Live SL','ES','B12345678')",[randomUUID(),group]);
+  assert.equal((await sourceStart(box,source)).status,200);
+  const since=async()=>(await db.pool.query('SELECT owner_since::text FROM organisation_memberships WHERE organisation_id=$1 AND is_owner',[group])).rows[0].owner_since;
+  const original=await since();
+  const {store,offer}=await pendingTransfer(group);
+  await answers(await box.call('complete'),409,'transfer_pending');
+  await answers(await sourceStart(goLive(source),source),409,'transfer_pending');
+  await store.decide(/__Host-cloud_session=([^;]+)/.exec(cookie)![1]!,csrf,offer.id,'cancel');
+  assert.equal((await box.call('complete')).status,200);
+  assert.equal(await since(),original);
+});
+
+test('Sent reports keeps the same owner’s earlier reports when Go live creates a group',async()=>{
+  const source=await preparationInstallation(),box=goLive(source),report=randomUUID();
+  await db.pool.query(`INSERT INTO installation_error_reports
+    (installation_id,operation_id,environment,digest,kind,version_major,version_minor,version_patch,reported_at,received_at,logs,details,description,staff_receipt_owner_id,staff_report_body)
+    VALUES($1,$2,'test',repeat('a',64),'staff',1,2,3,now(),now(),'[]','{}','Report',$3,'{"version":"1.2.3"}')`,
+    [source.sourceInstallationId,report,owner.accountId]);
+  const check=async()=>{
+    const reply=await request('/api/account/sent-reports/list',{venueId:source.venueId},{origin,cookie,'x-csrf-token':csrf});
+    assert.equal(reply.status,200,await reply.clone().text());
+    assert.deepEqual((await reply.json()).reports.map((r:{reportId:string})=>r.reportId),[report]);
+  };
+  await check();
+  assert.equal((await sourceStart(box,source)).status,200);
+  assert.equal((await box.call('complete')).status,200);
+  await check();
 });
 
 test('a new Go live business stays with the sender when an earlier offer is accepted',async()=>{

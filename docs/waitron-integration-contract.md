@@ -696,14 +696,17 @@ business name or tax number return `401 invalid_proof`. If several businesses ma
 the practice business when it matches. Otherwise it takes the match with the lowest ID.
 If switching businesses would move a venue with a
 billing plan row or service authority, Cloud returns `400 billing_business_change`.
-These checks run at `start`, before practice stops. Email allowances and traffic
+If the move would put the venue in another group with a pending transfer offer,
+Cloud returns `409 transfer_pending`. An offer of the group the venue leaves
+does not stop the move. These checks run at `start`, before practice stops. Email allowances and traffic
 history remain with the practice business. At completion Cloud checks again
 and creates a business in its own organisation if none matches. Save the returned registration.
 Both the organisation ID and business ID can differ from the practice IDs. Completed
 replies and status identify the Live business and organisation. Venue support grants
 and translation consent follow the venue. Removing a practice snapshot reduces the
-storage balance of the organisation that recorded the addition. An active owner
-with access to that organisation is required at start and completion (`403 permission_denied`). Cloud returns
+storage balance of the organisation that recorded the addition. A new group keeps the owner’s original membership date for Sent reports.
+An existing group keeps its own date. An active owner with permission to register
+venues in the practice organisation is required at start and completion (`403 permission_denied`). Cloud returns
 `awaiting_local` without a browser step and refuses browser approval for this
 request. If the venue has backups or a menu route, Cloud checks the corresponding
 backup settings or existing tunnel key at start. Even without a saved route,

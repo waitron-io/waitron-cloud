@@ -10,6 +10,7 @@ import {recordSecurityAuditEvent} from './security-audit.ts';
 import {lockPaidMailPause} from './paid-mail-pause.ts';
 import {AccountActionProofError} from './account-action-proof.ts';
 import {requireConnectionProof,requirePendingConnectionProof} from './connection-proof.ts';
+import {OwnerTransferError} from './owner-transfer.ts';
 import {insertOwnedOrganisation,lockOwnedOrganisations,matchingTaxBusinesses,ordinaryOrganisationSql} from './account-businesses.ts';
 export class OtherBusinessError extends PairingError {
   readonly reason='venue_in_other_business';
@@ -182,8 +183,8 @@ async function requireFreshSigningKey(client:PoolClient,publicKey:string) {
 
 async function activeOwner(client:PoolClient,venueId:string,accountId:string|null) {
   const readOwner = async () => {
-    const owner=(await client.query<{organisation_id: string; account_id: string}>(`
-    SELECT v.organisation_id,a.id AS account_id FROM cloud_accounts a
+    const owner=(await client.query<{organisation_id: string; account_id: string; owner_since:string|null}>(`
+    SELECT v.organisation_id,a.id AS account_id,m.owner_since::text FROM cloud_accounts a
     JOIN organisation_memberships m ON m.account_id=a.id
     JOIN organisations o ON o.id=m.organisation_id
     JOIN venues v ON v.organisation_id=o.id
@@ -215,7 +216,11 @@ async function liveMatch(client:PoolClient,b:LiveBusiness,venueId:string,groups:
     SELECT 1 FROM billing_venues WHERE venue_id=$1
     UNION ALL SELECT 1 FROM billing_service_authority WHERE venue_id=$1`,[venueId])).rowCount)
     throw new RegistrationError('billing_business_change');
-  return matches[0];
+  const destination=matches[0];
+  if(destination&&destination.organisation_id!==b.organisationId&&(await client.query(
+    "SELECT 1 FROM owner_transfers WHERE organisation_id=$1 AND state='pending' AND expires_at>clock_timestamp()",
+    [destination.organisation_id])).rowCount)throw new OwnerTransferError('transfer_pending');
+  return destination;
 }
 
 /** The caller owns the transaction and has verified the signed binding and owner session. */
@@ -252,7 +257,7 @@ async function switchVenue(client:PoolClient,input:{
   if(b){
     if(b.organisationId!==owner.organisation_id||b.legalBusinessId!==venue.legal_business_id)throw new PairingError('binding_conflict');
     const match=await liveMatch(client,b,venueId,owner.groups);
-    group=match?.organisation_id??await insertOwnedOrganisation(client,owner.account_id,b.name);
+    group=match?.organisation_id??await insertOwnedOrganisation(client,owner.account_id,b.name,owner.owner_since);
     venue.legal_business_id=match?.id??randomUUID();
     if(!match)await client.query('INSERT INTO legal_businesses(id,organisation_id,name,country_code,tax_number) VALUES($1,$2,$3,$4,$5)',
       [venue.legal_business_id,group,b.name,b.country,b.taxNumber]);
