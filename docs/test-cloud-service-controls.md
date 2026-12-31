@@ -182,7 +182,7 @@ and the Amazon machine remain separate work.
 
 ## Set up a venue's sending domain
 
-In the Connected and Hosted test setup, open your venue and choose **Remote access**.
+In the Connected and Hosted test setup, open your venue and choose **More** → **Venue email**.
 Set `CLOUD_VENUE_MAIL_DNS_SUFFIX` to a test DNS suffix in the account server to
 enable **Your domain**. You can save your sending address and copy each DNS
 value or download the same email and remote-access records as a PDF to forward.
@@ -240,7 +240,7 @@ interrupted operation. Disable the signing pass and wait for the email worker
 to exit before running the command in the same scope.
 [Operator steps](#investigate-held-venue-email-signing-cleanup)
 
-In **Remote access**, the signing status and the usual From explain what new
+In **Venue email**, the signing status and the usual From explain what new
 email will use in the test inbox. The round refresh button checks the DNS alias
 and reads the signing worker's latest result. **Signing not started** means the
 saved address has no matching signing record. If it persists after the alias

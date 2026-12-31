@@ -41,36 +41,55 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     return route.fulfill({status:503,json:{error:'unavailable'}});
    });
    await page.goto('https://portal.test/account/venues/'+id+'/remote-access');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
-   const section=page.locator('.remote-setup'),input=section.locator('wt-input[name=remoteHostname] input'),chooser=section.locator('#remote-kind');
-   const confirmation=section.getByRole('group',{name:c.remoteConfirmTitle,exact:true});
-   const useAssigned=section.getByRole('button',{name:c.remoteUseAssigned,exact:true}),confirm=confirmation.getByRole('button',{name:c.remoteConfirm,exact:true});
+   const section=page.locator('.remote-setup'),form=page.locator('wt-modal.action-window'),input=form.locator('wt-input[name=remoteHostname] input'),chooser=section.locator('#remote-kind');
+   const confirmation=form.filter({has:page.getByRole('dialog',{name:c.addressStop.replace('{a}',own)})});
+   const useAssigned=section.getByRole('button',{name:c.addressStop.replace('{a}',own),exact:true}),confirm=confirmation.getByRole('button',{name:c.remoteConfirm,exact:true});
+   await section.waitFor();const open=section.getByRole('button',{name:c.remoteCustom,exact:true});
+   assert.equal(await section.locator('wt-input[name=remoteHostname]').count(),0);await open.click();
    await input.waitFor();
    const shown=async(text:string)=>await section.getByText(text).count()>0;
    assert.equal(await chooser.count(),only?0:1);
-   assert.equal(await section.getByRole('textbox',{name:c.remoteHostname,exact:true}).inputValue(),'');
+   assert.equal(await form.getByRole('textbox',{name:c.remoteHostname,exact:true}).inputValue(),'');
    assert.equal(await page.evaluate(()=>(window as any).app.remote.kind),only?'public':'staff');
    assert.equal(await shown(c.remoteLan),!only);assert.equal(await section.getByRole('status').getByText(c.serviceUnconfigured,{exact:true}).count(),1);
-   assert.equal(await shown(c.remotePrivacy),!only);assert.doesNotMatch(await section.innerText(),/bot protection|contra bots/);
+   await form.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
+   if(!only){
+    const toggle=section.getByRole('button',{name:c.remoteLan,exact:true});
+    const help=section.getByText(c.remoteLanHelp,{exact:true});
+    assert.equal(await toggle.count(),1);
+    assert.equal(await help.isVisible(),false);
+    await toggle.press('Enter');
+    await help.waitFor();
+    assert.equal(await section.getByText(c.remoteLanTest,{exact:true}).isVisible(),true);
+    await toggle.press('Space');
+    await help.waitFor({state:'hidden'});
+   }
+   assert.doesNotMatch(await section.innerText(),/Staff connections stay encrypted|Las conexiones del personal permanecen cifradas/);
+   assert.doesNotMatch(await section.innerText(),/bot protection|contra bots/);
    assert.equal(await useAssigned.count(),setup==='public with own staff name'?1:0);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    if(setup==='public with own staff name'){
-    await useAssigned.first().click();await confirmation.waitFor();
+    await useAssigned.first().click();await confirmation.getByRole('dialog').waitFor();
     assert.equal(await confirmation.getByText(assigned.staff,{exact:true}).count(),1);
-    assert.equal(await shown(c.remoteInterruption),false,'no interruption warning when going back to the assigned name');
+    assert.equal(await confirmation.getByText(c.remoteInterruption).isVisible(),false,'no interruption warning when going back to the assigned name');
     assert.equal(await confirm.count(),0,'nothing checks DNS when going back to the assigned name');
-    await confirmation.getByRole('button',{name:c.remoteUseAssigned,exact:true}).click();await section.getByText(c.remoteNameSaved,{exact:true}).waitFor();
+    await confirmation.getByRole('button',{name:c.addressStopConfirm,exact:true}).click();await section.getByText(c.remoteNameSaved,{exact:true}).waitFor();
     assert.deepEqual(calls,[{path:'/remote-access/apply',body:{installationId:id,kind:'staff',hostname:assigned.staff,expectedRevision:'1'}}]);
     assert.equal(await useAssigned.count(),0);
     return;
    }
    const kind=only?'public':'staff',hostname=only?'menu.cafe.example':own;
-   await input.fill(hostname);await section.getByRole('button',{name:c.remoteReview,exact:true}).click();await confirmation.waitFor();
-   assert.equal(await shown(c.remoteInterruption),true);assert.equal(await shown(c.remoteInterruptionLan),!only);
-   await confirm.click();await section.getByText(c.remoteSaved,{exact:true}).waitFor();
+   assert.equal(await section.locator('wt-input[name=remoteHostname]').count(),0);await open.click();
+   await input.fill(hostname);await form.getByRole('button',{name:c.remoteReview,exact:true}).click();
+   const preview=form.filter({has:page.locator('.remote-confirmation')});
+   await preview.locator('.remote-confirmation').waitFor();
+   assert.equal(await preview.getByText(c.remoteInterruption).isVisible(),true);
+   assert.equal(await preview.getByText(c.remoteInterruptionLan).isVisible(),!only);
+   await preview.getByRole('button',{name:c.remoteConfirm,exact:true}).click();await section.getByText(c.remoteSaved,{exact:true}).waitFor();
    assert.deepEqual(calls,[{path:'/remote-access/dns',body:{installationId:id,kind,hostname}},{path:'/remote-access/apply',body:{installationId:id,kind,hostname,expectedRevision:'1'}}]);
    if(!only){
-    await chooser.selectOption('public');await input.fill('menu.cafe.example');await section.getByRole('button',{name:c.remoteReview,exact:true}).click();await confirmation.waitFor();
-    assert.equal(await shown(c.remoteInterruption),true);assert.equal(await shown(c.remoteInterruptionLan),false,'the local network help is about the staff address only');
+    await chooser.selectOption('public');await open.click();await input.fill('menu.cafe.example');await form.getByRole('button',{name:c.remoteReview,exact:true}).click();await preview.locator('.remote-confirmation').waitFor();
+    assert.equal(await preview.getByText(c.remoteInterruption).isVisible(),true);assert.equal(await preview.getByText(c.remoteInterruptionLan).isVisible(),false,'the local network help is about the staff address only');
    }
   }finally{await browser.close();}
  });

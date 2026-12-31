@@ -53,9 +53,13 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         return route.fulfill({status: 503, json: {error: 'unavailable'}});
       });
       await page.goto('https://portal.test/account/venues/'+id+'/remote-access'); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
-      const section = page.locator('.remote-setup'), field = section.locator('wt-input[name=remoteHostname]'), input = field.locator('input');
+      await page.getByRole('button',{name:c.remoteCustom,exact:true}).click();
+      const section = page.locator('wt-modal.action-window'), field = section.locator('wt-input[name=remoteHostname]'), input = field.locator('input');
       const review = section.getByRole('button', {name: c.remoteReview, exact: true});
-      const confirmation = section.getByRole('group', {name: c.remoteConfirmTitle, exact: true});
+      const confirmation = section.filter({has:page.locator('.remote-confirmation')});
+      if (width === 390 && theme === 'dark') assert.equal(await section.locator('#remote-review').evaluate(el => {
+        const range = document.createRange(); range.selectNodeContents(el); return range.getClientRects().length;
+      }), 1, 'phone action fits on one line');
       await input.fill('staff.cafe.example');
       const reviewRequested = Promise.all([page.waitForRequest(request => request.url().endsWith('/remote-access/dns')), t.waitFor(() => {
         assert.equal(dnsRequests.length, 1, 'the DNS route handler must record the first review');
@@ -74,34 +78,69 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(dnsRequests.length, 1, 'Enter cannot repeat a pending review');
       assert.deepEqual(applyRequests, []);
       releaseDns();
-      await confirmation.waitFor();
-      await confirmation.locator('dd').filter({hasText:/^staff\.cafe\.example$/}).waitFor();
+      await confirmation.locator('.remote-confirmation').waitFor();
+      await confirmation.locator('dd span').filter({hasText:/^staff\.cafe\.example$/}).waitFor();
       assert.equal(await confirmation.getByText('CNAME', {exact: true}).count(), 1);
+      const title = locale === 'en' ? 'Add this record at your domain provider' : 'Añade este registro en tu proveedor de dominio';
+      assert.equal(await section.getByRole('dialog', {name: title, exact: true}).count(), 1);
+      assert.equal(await section.getByRole('heading').count(), 1);
+      assert.equal(await section.locator('wt-form-actions').evaluate(row=>row.parentElement?.assignedSlot?.name),'footer');
+      assert.ok(await confirmation.getByRole('button',{name:c.connectAppBack,exact:true}).evaluate(el=>el.matches(':focus')));
+      if (handler === 'ordinary' && width === 390 && theme === 'light') {
+        await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+        const copyName = confirmation.getByRole('button', {name: c.venueDnsCopyName, exact: true});
+        await copyName.click();
+        await confirmation.getByText(c.venueDnsCopied, {exact: true}).waitFor();
+        assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'staff.cafe.example');
+        await confirmation.getByRole('button', {name: c.venueDnsCopyTarget, exact: true}).click();
+        await t.waitFor(async () => assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'staff.venue.example'));
+        await page.evaluate(() => {navigator.clipboard.writeText = () => Promise.reject(new Error('Denied'));});
+        await copyName.click();
+        await confirmation.getByText(c.connectCopyFailed, {exact: true}).waitFor();
+        assert.equal(await confirmation.getByText(c.venueDnsCopied, {exact: true}).count(), 0);
+      }
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       if (process.env.REMOTE_ENTER_RECEIPT_DIR) {
         await mkdir(process.env.REMOTE_ENTER_RECEIPT_DIR, {recursive: true});
         await page.screenshot({path: `${process.env.REMOTE_ENTER_RECEIPT_DIR}/${locale}-${theme}-${width}${handler === 'ordinary' ? '' : `-${handler}`}.png`, fullPage: true});
       }
+      await confirmation.getByRole('button',{name:c.connectAppBack,exact:true}).click();
+      assert.ok(await input.evaluate(el=>el.matches(':focus')));
       await Promise.all([page.waitForResponse(response => response.url().endsWith('/remote-access/dns')), input.press('Enter')]);
-      await confirmation.waitFor();
-      assert.equal(dnsRequests.length, 2, 'Enter still reviews when confirmation is visible');
+      await confirmation.locator('.remote-confirmation').waitFor();
+      assert.equal(dnsRequests.length, 2, 'Enter reviews again after Back');
       assert.deepEqual(applyRequests, [], 'Enter never applies a reviewed change');
       const confirm = confirmation.getByRole('button', {name: c.remoteConfirm, exact: true});
       if (width === 390 && theme === 'dark') {
-        for (const button of [section.locator('#remote-review'), confirmation.locator('wt-button:not([slot])')]) assert.equal(await button.evaluate(el => {
+        for (const button of [confirmation.locator('wt-form-actions wt-button:not([slot])')]) assert.equal(await button.evaluate(el => {
           const range = document.createRange();
           range.selectNodeContents(el);
           return range.getClientRects().length;
         }), 1, 'phone action fits on one line');
       }
+      await page.route('**/remote-access/apply', route => route.abort(), {times: 1});
+      let duringRead = '';
+      await page.route('**/remote-access/status', async route => {
+        duringRead = (await confirmation.allTextContents()).join(' ');
+        await route.fallback();
+      }, {times: 1});
+      await Promise.all([page.waitForResponse(response => response.url().endsWith('/remote-access/status')), confirm.click()]);
+      assert.match(duringRead, /staff\.cafe\.example/);
+      await section.getByRole('alert').waitFor();
+      assert.equal(await confirmation.getByText('staff.venue.example', {exact: true}).count(), 1);
+      assert.equal(await confirmation.locator('dd span').filter({hasText:/^staff\.cafe\.example$/}).textContent(), dns.hostname);
+      assert.equal(await confirmation.getByRole('alert').innerText(), c.requestFailed);
+      assert.deepEqual(applyRequests, [], 'reading unchanged settings never repeats the save');
       await page.route('**/remote-access/apply', route => route.fulfill({status: 400, json: {error: 'dns_not_verified'}}), {times: 1});
       await confirm.click();
       await section.getByRole('alert').filter({hasText: c.remoteDnsWait}).waitFor();
       assert.equal(await confirmation.getByText('staff.venue.example', {exact: true}).count(), 1);
       assert.ok(await confirmation.getByRole('alert').evaluate(line => line.matches(':focus')));
       await confirm.click();
-      await section.getByText(c.remoteSaved, {exact: true}).waitFor();
+      await page.locator('.remote-setup').getByText(c.remoteSaved, {exact: true}).waitFor();
       assert.deepEqual(applyRequests, [{installationId: id, kind: 'staff', hostname: 'staff.cafe.example', expectedRevision: '1'}]);
+      await page.locator('#remote-kind').selectOption('public');
+      await page.getByRole('button',{name:c.remoteCustom,exact:true}).click();
       await input.fill('https://staff.example.es/path'); await input.press('Enter');
       await field.getByText(c.remoteInvalid, {exact: true}).waitFor();
       assert.equal(await input.getAttribute('aria-invalid'), 'true');

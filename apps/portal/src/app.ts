@@ -430,7 +430,7 @@ export class PortalApp {
     this.alerts.account(ordinary ? state.accountId : undefined);
     if (page === 'account' && ordinary && !this.alerts.loaded && !this.alerts.loadAttempted) void this.alerts.load();
     this.translationConsent.account(ordinary ? state.accountId : undefined);
-    if (page === 'venues' && ordinary && !this.translationConsent.loaded && !this.translationConsent.loadAttempted) void this.translationConsent.load();
+    if (page === 'venues' && this.place?.section !== 'email' && ordinary && !this.translationConsent.loaded && !this.translationConsent.loadAttempted) void this.translationConsent.load();
     this.remote.account(ordinary ? state.accountId : undefined);
     this.backups.account(ordinary ? state.accountId : undefined);
     this.recoveryBackups.account(ordinary ? state.accountId : undefined);
@@ -557,7 +557,7 @@ export class PortalApp {
     if (this.path === '/connect') return Math.max(this.pairing.waiting, this.session.waiting);
     switch (this.accountPage) {
       case 'account': return Math.max(this.session.waiting, this.authenticator.waiting, this.passkeys.waiting, this.security.waiting, this.transfers.waiting, this.installations.waiting, this.alerts.waiting, this.businesses.waiting);
-      case 'venues': return Math.max(this.session.waiting, this.firstPage ? this.transfers.waiting : 0, this.installations.waiting, this.backups.waiting, this.sentReports.waiting, this.countryFeatureRequests.waiting, this.translationConsent.waiting, this.diagnostics.waiting);
+      case 'venues': return Math.max(this.session.waiting, this.place?.section==='email' ? this.remote.waiting : 0, this.firstPage ? this.transfers.waiting : 0, this.installations.waiting, this.backups.waiting, this.sentReports.waiting, this.countryFeatureRequests.waiting, this.translationConsent.waiting, this.diagnostics.waiting);
       case 'remoteAccess': return Math.max(this.session.waiting, this.installations.waiting, this.remote.waiting, this.actionProof.waiting);
       case 'billing': return Math.max(this.session.waiting, this.billing.waiting, this.actionProof.waiting);
       case 'staffHistory': return Math.max(this.session.waiting, this.businesses.waiting, this.staffHistory.waiting);
@@ -609,9 +609,9 @@ export class PortalApp {
         history.replaceState(null, '', this.path);
       }
       if (controller.selectedOrganisation !== target.organisationId) controller.selectOrganisation(target.organisationId);
-      if (this.accountPage === 'remoteAccess' && this.remote.installationId !== target.installationId) {
+      if ((this.accountPage === 'remoteAccess' || this.place?.section === 'email') && this.remote.installationId !== target.installationId) {
         this.#remoteStopped = !!target.revokedAt;
-        void this.remote.open(target.installationId, target.overview?.venueName, realVenue(target)).then(() => {
+        void this.remote.open(target.installationId, target.overview?.venueName, realVenue(target), this.place?.section==='email').then(() => {
           this.readOlderList();
         });
       }
@@ -747,7 +747,8 @@ export class PortalApp {
     const venue=this.place?.venueId;
     if(!venue||place?.venueId!==venue){this.backups.close();this.remote.close();}
     // Opening the page again tries a failed read again.
-    else if(!this.remote.view&&!this.remote.pending&&!this.remote.waiting)this.remote.close();
+    else if((this.place?.section==='email')!==(place?.section==='email')||
+      !this.remote.view&&!this.remote.pending&&!this.remote.waiting)this.remote.close();
     this.backups.stopSelecting();
     if(this.place?.section==='remove'&&path!==this.path)this.installations.leaveRemoval();
     this.#signOutCheck = undefined;
@@ -819,7 +820,6 @@ export class PortalApp {
     }
   }
   openAccountSecurity(event: MouseEvent) {
-    this.remote.verificationError=undefined;
     this.follow(event, '/account/settings');
     // The section is in a new card, which shows it only after its first update.
     if (event.defaultPrevented) queueMicrotask(() => this.root.querySelector<HTMLElement>('#account-security-heading')?.focus());
@@ -957,13 +957,22 @@ export class PortalApp {
       failed:error=>{billing.error=error;billing.errorAction='start';focusFailure();},
     });
   }
+  focusMenuStatus(id:string) {
+    const line=this.root.querySelector<HTMLElement>('#guest-menu-status-'+id);
+    if(line){line.hidden=false;line.focus();}
+  }
   #focusRemoteLink() {
     const link = this.#remoteLink, id = this.remote.installationId;
     if (!link || link.path !== this.path || !id || this.remote.pending) return;
     this.#remoteLink = undefined;
-    if (link.focus === 'menuNotice') this.root.querySelector<HTMLElement>('#guest-menu-status-' + id)?.focus();
-    // After signing in the title has the keyboard, put there by the page and not by the person.
-    else if (document.activeElement === document.body || document.activeElement?.matches('main h1')) this.root.querySelector<HTMLElement>('#remote-name-public')?.focus();
+    if (link.focus === 'menuNotice') queueMicrotask(() => this.focusMenuStatus(id));
+    else {
+      const heading = this.root.querySelector<HTMLElement>('#remote-name-public');
+      // The card must render its slot before the heading can receive focus.
+      queueMicrotask(() => {
+        if (document.activeElement === document.body || document.activeElement?.matches('main h1')) heading?.focus();
+      });
+    }
   }
   /** The venue list was read before the latest change of the open venue's settings. */
   get #listBehind(){
@@ -977,38 +986,13 @@ export class PortalApp {
   focusPublicAddress(){
     if(document.activeElement===document.body)this.root.querySelector<HTMLElement>('#remote-name-public')?.focus();
   }
-  async saveRemote(kind:'address'|'domain',opener:HTMLElement){
-    const r=this.remote,id=r.installationId,hostname=r.checkedAddress,change=r.confirmation;
-    const choosing=kind==='address';
-    if(!id||r.pending||r.waiting||this.actionProof.pending||(choosing?!hostname:!change))return;
-    r.error=undefined;r.verificationError=undefined;
-    await openAction(this,{
-      name:'remote-'+kind,ask:false,proof:'enrolled',opener,
-      heading:()=>choosing?this.copy.verifyPublicAddress:change?.kind==='public'&&!change.records.length?this.copy.verifyStopDomain:this.copy.verifyDomain,
-      confirm:()=>choosing?this.copy.addressChoose:this.copy.remoteConfirm,
-      valid:()=>r.installationId===id&&!r.pending&&!r.waiting&&(choosing?r.checkedAddress===hostname:r.confirmation===change),
-      run:async()=>{
-        if(choosing)await r.claimAddress(hostname);
-        else await r.apply();
-        if(r.error==='actionProofUnavailable'){r.error=undefined;return 'proof';}
-        if(choosing?r.view?.venueName?.hostname:r.notice)void this.installations.load();
-        else this.readOlderList();
-        return 'done';
-      },
-      failed:error=>{r.verificationError={kind,error};focusRedLine(opener);},
-      after:()=>{
-        const panel=this.root.querySelector<HTMLElement>('.remote-setup');
-        if(panel&&r.failedAction){
-          if(r.previewFailed&&document.activeElement===document.body){
-            const row=panel.querySelector('#remote-review')?.closest('wt-form-actions');
-            return redLineTarget(row)??null;
-          }
-          focusRedLine(opener);
-          return null;
-        }
-        return choosing?this.root.querySelector<HTMLElement>('#remote-name-public'):null;
-      },
-    });
+  async applyDomain():Promise<ActionResult>{
+    const r=this.remote;
+    await r.apply();
+    if(r.error==='actionProofUnavailable'){r.error=undefined;return 'proof';}
+    if(r.notice)void this.installations.load();
+    else this.readOlderList();
+    return 'done';
   }
   async beginOwnerRecovery(){const route=this.#route;this.link.token=undefined;this.error=undefined;await this.ownerRecovery.act('begin',this.locale);this.#showOwnerRecovery(route);}
   async startEmailRecovery(){const route=this.#route;await this.ownerRecovery.act('email-start',this.locale);this.#showOwnerRecovery(route);}

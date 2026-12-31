@@ -105,7 +105,7 @@ test('a venue link shows its section heading while the list is pending', async t
   state.list = new Promise<void>(resolve => { release = resolve; });
   try {
     for (const [section, title] of [
-      ['backups', c.snapshotHistory], ['remote-access', c.remoteAccess], ['details', c.venueDetails],
+      ['backups', c.snapshotHistory], ['remote-access', c.remoteAccess], ['details', c.venueDetails], ['email', c.venueEmailPage],
       ['translation', c.translationConsent], ['reports', c.sentReports], ['requests', c.countryFeatureRequests],
       ['diagnostics', c.diagnostics], ['remove', c.confirmRemove],
     ] as const) {

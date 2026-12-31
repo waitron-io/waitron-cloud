@@ -23,8 +23,14 @@ test('the portal validates the venue and live sharing state',()=>{
  assert.equal(validRemoteView(view),true);
  for(const patch of [{venueId:'wrong'},{live:false},{state:'current'},{state:'unknown'},{revision:-1}])assert.equal(validRemoteView({...view,guestMenu:{...menu,...patch}}),false);
 });
-test("the portal accepts Waitron's block and refuses a malformed one",()=>{
+test("the portal accepts Waitron's block and refuses a malformed one",async()=>{
  const waitronBlock={ground:'law',rule:'Synthetic law, article 1',facts:'A synthetic fact.',explanation:'Article 1 forbids it.',reportLed:true,authority:null,orderReference:null,orderDate:null,scope:null,challenge:null,since:'2026-12-22T10:00:00.000Z',ownerBlocked:false};
+ const calls:string[]=[];
+ const c=new RemoteController(()=>{},async<T>(path:string):Promise<ApiResult<T>>=>{
+  calls.push(path);return {ok:true,value:{...view,guestMenu:{...menu,state:'blocked',waitronBlock}} as T};
+ });
+ c.account('owner');await c.open(id);await c.shareGuestMenuAgain();
+ assert.deepEqual(calls,['/remote-access/status']);
  const valid=(patch:object)=>validRemoteView({...view,guestMenu:{...menu,state:'blocked',waitronBlock,...patch}});
  const order={...waitronBlock,ground:'order',rule:null,facts:null,authority:'Synthetic authority',orderReference:'1/2026',orderDate:'2026-12-21',scope:'Spain',challenge:'Appeal to the synthetic court.'};
  for(const block of [waitronBlock,{...waitronBlock,ground:'terms',reportLed:false},{...waitronBlock,ownerBlocked:true},order,{...order,scope:null}])assert.equal(valid({waitronBlock:block}),true);
@@ -49,14 +55,14 @@ test('sharing actions bind the venue and discard a reply after the account chang
  let finish:((result:ApiResult<unknown>)=>void)|undefined,hold=false;
  const c=new RemoteController(()=>{},async<T>(path:string,body?:Record<string,unknown>):Promise<ApiResult<T>>=>{
   calls.push({path,body});
-  if(path==='/remote-access/status')return {ok:true,value:view as T};
+  if(path==='/remote-access/status')return {ok:true,value:{...view,guestMenu:{...menu,state:'blocked'}} as T};
   if(hold)return new Promise(resolve=>{finish=resolve as typeof finish;});
-  return {ok:true,value:{...menu,revision:2,state:'blocked'} as T};
+  return {ok:true,value:{...menu,revision:2,state:'off'} as T};
  });
- c.account('owner');await c.open(id);await c.setGuestMenuBlocked(true);
- assert.deepEqual(calls.at(-1),{path:'/guest-menu/takedown',body:{venueId}});
- assert.equal(c.view?.guestMenu?.state,'blocked');
- hold=true;const enabling=c.setGuestMenuBlocked(false);c.account('other');
+ c.account('owner');await c.open(id);await c.shareGuestMenuAgain();
+ assert.deepEqual(calls.at(-1),{path:'/guest-menu/enable',body:{venueId}});
+ assert.equal(c.view?.guestMenu?.state,'off');
+ await c.open(id);hold=true;const enabling=c.shareGuestMenuAgain();c.account('other');
  assert.ok(finish);finish({ok:true,value:{...menu,revision:3,state:'off'}});await enabling;
  assert.equal(c.view,undefined);
 });

@@ -99,7 +99,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await remote.getByRole('status').getByText(locale === 'en' ? 'Not known' : 'No se sabe', {exact: true}).waitFor();
         assert.equal(await remote.getByText('staff.cafe.example', {exact: true}).isVisible(), true);
         assert.equal(await remote.getByText('cafe.example', {exact: true}).isVisible(), true);
-        assert.equal(await remote.getByText(c.remoteBoxSwitch, {exact: true}).isVisible(), true);
+        const instruction = locale === 'en' ? 'Remote access can be turned off in the Dashboard.' : 'El acceso remoto se puede desactivar en el panel de Waitron.';
+        assert.equal(await remote.getByText(instruction, {exact: true}).count(), 0);
         assert.deepEqual(reads, [{installationId: id}]);
         const response = page.waitForResponse('**/api/account/remote-access/status');
         await page.getByRole('button', {name: c.refreshStatus, exact: true}).click();

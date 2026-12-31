@@ -1,4 +1,4 @@
-import {focusControl,focusRedLine,venueMark} from './page-parts.ts';
+import {factRow,focusControl,focusRedLine,venueMark} from './page-parts.ts';
 import {openAction} from './action-window.ts';
 import {formatRecentMinute} from '@waitron-io/ui-core';
 import '@waitron-io/ui-core/components/wt-lozenge';
@@ -8,6 +8,7 @@ import '@waitron-io/ui-core/components/dashboard-status-dot';
 import {permissionActions} from './permission-actions.ts';
 import {formatDateTime} from './dates.ts';
 import {translationConsentScreen} from './translation-consent-screen.ts';
+import {venueEmailPage} from './venue-email-screen.ts';
 import {remoteScreen,openTrial} from './remote-screen.ts';
 import {serviceProblems,backupOverdue,monitoringScreen,remoteFaults,recentCheck} from './alert-screen.ts';
 import {backupScreen} from './backup-screen.ts';
@@ -89,13 +90,6 @@ function venueRow(app:PortalApp,href:string,title:string,status:TemplateResult){
    <strong>${title}</strong> <span>${status}</span><wt-icon name="chevron-right"></wt-icon></a>`;
 }
 
-/** One line of the venue's card: what it is, how it is now, and the page behind it if this person may open it. */
-function factRow(app:PortalApp,href:string|undefined,label:string,trouble:boolean,value:unknown,description?:string){
- const words=html`<span class="fact-words"><span class="fact-label">${label}</span> <span class="fact-value">${trouble?dot:nothing}${value}</span></span>`;
- return href?html`<a class="venue-fact" href=${href} aria-description=${description??nothing} @click=${(event:MouseEvent)=>app.follow(event,href)}>${words}<wt-icon name="chevron-right"></wt-icon></a>`
-  :html`<div class="venue-fact">${words}</div>`;
-}
-
 /** A recent minute as it stands inside a sentence. */
 function minuteInSentence(app:PortalApp,time:string){
  const label=formatRecentMinute(time,app.locale);
@@ -160,18 +154,18 @@ function remoteStatus(i:AccountInstallation,faults:ReturnType<typeof remoteFault
 
 export function sectionNames(app:PortalApp,venue?:AccountInstallation):Record<string,string>{
  const c=app.copy;
- return {backups:c.snapshotHistory,'remote-access':c.remoteAccess,details:c.venueDetails,translation:c.translationConsent,reports:c.sentReports,
+ return {backups:c.snapshotHistory,'remote-access':c.remoteAccess,details:c.venueDetails,email:c.venueEmailPage,translation:c.translationConsent,reports:c.sentReports,
   requests:c.countryFeatureRequests,diagnostics:c.diagnostics,remove:venue?c.removeVenue.replace('{venue}',()=>app.venueTitle(venue)):c.confirmRemove};
 }
 
 /** Why the menu translation choices could not be read, when one of these venues shows that. */
 export function translationReadError(app:PortalApp,venues:AccountInstallation[]){
  const consent=app.translationConsent;
- return app.accountPage==='venues'&&!consent.errorVenueId&&venues.some(i=>i.canRevoke)?consent.error:undefined;
+ return app.accountPage==='venues'&&app.place?.section!=='email'&&!consent.errorVenueId&&venues.some(i=>i.canRevoke)?consent.error:undefined;
 }
 
 export function restaurantRefresh(app:PortalApp){
- const controller=app.installations,c=app.copy,remote=app.accountPage==='remoteAccess';
+ const controller=app.installations,c=app.copy,remote=app.accountPage==='remoteAccess'||app.place?.section==='email';
  const reports=app.place?.section==='reports'?app.sentReports:undefined;
  return html`<wt-button shape="round" icon="menu-retry" aria-label=${c.refreshStatus}
        .disabled=${!!controller.waiting||!!reports?.waiting||reports?.pending&&reports.target!=='newest'||remote&&(app.remote.changing||!!app.remote.waiting||!!app.action)} .loading=${controller.pending||!!reports?.pending&&reports.target==='newest'} @click=${()=>{
@@ -180,7 +174,10 @@ export function restaurantRefresh(app:PortalApp){
           const current=app.sameView();
           void app.remote.load().then(async()=>{
            const active=document.activeElement;
-           if(current()&&(active===document.body||active?.matches('.restaurant-title wt-button')))await focusControl(app.root,'#remote-error');
+           if(current()&&(active===document.body||active?.matches('.restaurant-title wt-button'))){
+            if(app.place?.section==='email')focusRedLine(app.root);
+            else await focusControl(app.root,'#remote-error');
+           }
           });
          }
          if(app.firstPage&&!app.action&&!app.transfers.pending)void app.transfers.load();
@@ -274,6 +271,7 @@ export function installationScreen(app:PortalApp){
   switch(section){
    case 'backups':return backupScreen(app);
    case 'remote-access':return html`${i.revokedAt?html`<p role="status">${c.accessStopped}</p>`:nothing}${remoteScreen(app,i,remoteState(i).status)}`;
+   case 'email':return venueEmailPage(app,!!i.revokedAt);
    case 'details':return html`<div class="venue-details">
     ${i.environment==='test'?html`<p>${venueMark(c,i.overview?.preparation)}</p>`:nothing}
     <dl>${i.overview?html`<dt>${c.legalName}</dt><dd>${i.overview.businessName}</dd>`:nothing}<dt>${c.lastContact}</dt><dd>${date(i.lastContactAt)}</dd>
@@ -351,7 +349,7 @@ export function installationScreen(app:PortalApp){
   ${list?businesses.map(group=>html`
     ${groups.size>1?html`<h2 class="business-name">${business(group[0]!.venue)}</h2>`:nothing}
     <wt-card class="venue-group"><section>${repeat(group,row=>row.venue.installationId,venueLink)}</section></wt-card>`):repeat(venues,i=>i.installationId,i=>html`<article class="installation">
-    ${section&&venueSections(i).includes(section)?section==='reports'?content(i):html`<wt-card>${content(i)}</wt-card>`:summary(i)}
+    ${section&&venueSections(i).includes(section)?section==='reports'||section==='remote-access'?content(i):html`<wt-card>${content(i)}</wt-card>`:summary(i)}
   </article>`)}
   ${controller.loaded&&venueId&&!venues.length?html`<wt-button .disabled=${disabled} @click=${refresh}>${c.refreshStatus}</wt-button>`:nothing}
  </section>`;

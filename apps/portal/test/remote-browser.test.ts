@@ -26,9 +26,12 @@ for(const {locale,replyDelayMs} of [{locale:'en',replyDelayMs:0},{locale:'es',re
   await page.goto(f.origin+'/account/venues/'+v.venueId+'/remote-access');
   await prepareBrowserActionWindow(f,context,owner.accountId);
   const section=page.getByRole('region',{name:locale==='en'?'Remote access':'Acceso remoto',exact:true});await section.waitFor();
+  const openDomain=section.getByRole('button',{name:c.remoteCustom,exact:true});
+  await openDomain.click();
+  const dialog=page.locator('wt-modal.action-window');
   const input=page.getByRole('textbox',{name:locale==='en'?'Address on your domain':'Dirección en tu dominio',exact:true});await input.fill('staff.cafe.example');
-  await page.getByRole('button',{name:locale==='en'?'Continue':'Continuar',exact:true}).click();await section.locator('dd').filter({hasText:/^staff\.cafe\.example$/}).waitFor();
-  assert.equal(await section.getByText('CNAME',{exact:true}).count(),1);
+  await page.getByRole('button',{name:locale==='en'?'Continue':'Continuar',exact:true}).click();await dialog.locator('dd span').filter({hasText:/^staff\.cafe\.example$/}).waitFor();
+  assert.equal(await dialog.getByText('CNAME',{exact:true}).count(),1);
   await page.evaluate(axe.source);assert.deepEqual(await page.evaluate(async()=>(await window.axe.run(document)).violations),[]);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   if(!replyDelayMs){
@@ -40,28 +43,28 @@ for(const {locale,replyDelayMs} of [{locale:'en',replyDelayMs:0},{locale:'es',re
    await page.setViewportSize({width:375,height:812});await page.emulateMedia({colorScheme:locale==='en'?'light':'dark'});
   }
   if(!replyDelayMs){
-   const question=section.getByRole('group',{name:c.remoteConfirmTitle});
-   const cancel=question.getByRole('button',{name:c.billingBackupCancel,exact:true});
+   const question=dialog.filter({has:page.locator('.remote-confirmation')});
+   const cancel=question.getByRole('button',{name:c.connectAppBack,exact:true});
    assert.equal(await question.locator('wt-button[slot=cancel]').evaluate(el=>{
     const range=document.createRange();
     range.selectNodeContents(el);
     return range.getClientRects().length;
-   }),1,'Cancel fits on one line');
+   }),1,'Back fits on one line');
    await cancel.click();
    await question.waitFor({state:'detached'});
    assert.equal(await input.inputValue(),'staff.cafe.example');
-   const review=section.getByRole('button',{name:c.remoteReview,exact:true});
-   assert(await review.evaluate(button=>button.matches(':focus')));
+   const review=dialog.getByRole('button',{name:c.remoteReview,exact:true});
+   assert(await input.evaluate(button=>button.matches(':focus')));
    await review.click();
-   await question.waitFor();
+   await question.locator('.remote-confirmation').waitFor();
    assert.equal((await page.requests()).filter(request=>request.url().endsWith('/remote-access/apply')).length,0);
   }
-  const confirm=page.getByRole('button',{name:locale==='en'?'Use this address':'Usar esta dirección',exact:true});await confirm.click();await section.getByText(locale==='en'?'Address saved. It will work when setup is finished.':'Dirección guardada. Funcionará cuando termine la configuración.',{exact:true}).waitFor();
+  const confirm=page.getByRole('button',{name:locale==='en'?'Check and use':'Comprobar y usar',exact:true});await confirm.click();await section.getByText(locale==='en'?'Address saved. It will work when setup is finished.':'Dirección guardada. Funcionará cuando termine la configuración.',{exact:true}).waitFor();
   assert.equal((await f.db.pool.query("SELECT hostname FROM remote_hostnames WHERE venue_id=$1 AND kind='staff'",[v.venueId])).rows[0].hostname,'staff.cafe.example');
   await section.locator('.remote-setup > [role=status] > p').first().waitFor();
-  assert.equal(await input.inputValue(),'staff.cafe.example');
-  await section.getByRole('button',{name:locale==='en'?'Use the Waitron address':'Usar la dirección de Waitron',exact:true}).click();
-  const goBack=section.getByRole('group',{name:c.remoteConfirmTitle}).getByRole('button',{name:locale==='en'?'Use the Waitron address':'Usar la dirección de Waitron',exact:true});
+  assert.equal(await input.count(),0);
+  await section.getByRole('button',{name:c.addressStop.replace('{a}','staff.cafe.example'),exact:true}).click();
+  const goBack=dialog.getByRole('button',{name:c.addressStopConfirm,exact:true});
   // The UI deadline starts after the fixture drops the committed reply, not while it is still forwarding it.
   let finishInjection!:(status:number)=>void;
   const injectedStatus=new Promise<number>(resolve=>{finishInjection=resolve;});
@@ -78,13 +81,18 @@ for(const {locale,replyDelayMs} of [{locale:'en',replyDelayMs:0},{locale:'es',re
   finally{clearTimeout(injectionTimeout);}
   await section.getByText(locale==='en'?'Address saved. It will work when setup is finished.':'Dirección guardada. Funcionará cuando termine la configuración.',{exact:true}).waitFor();
   await page.unroute('**/api/account/remote-access/apply');
+  await openDomain.click();
   assert.equal(await input.inputValue(),'');
+  await dialog.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
   assert.equal((await f.db.pool.query('SELECT count(*) FROM remote_hostname_changes')).rows[0].count,'2');
   // Refresh reads the list as well. The list from before the change keeps the page open, so the refused settings show.
   const listed=await page.evaluate(async()=>(await fetch('/api/account/installations')).text());
   await page.route('**/api/account/installations',route=>route.fulfill({contentType:'application/json',body:listed}));
-  await f.db.pool.query('UPDATE organisation_memberships SET is_owner=false');await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();await section.getByRole('alert').waitFor();assert.equal(await input.count(),0);
-  await f.db.pool.query('UPDATE organisation_memberships SET is_owner=true');await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();await input.waitFor();
+  await f.db.pool.query('UPDATE organisation_memberships SET is_owner=false');await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();await section.getByRole('alert').waitFor();
+  assert.equal(await openDomain.count(),0);assert.equal(await input.count(),0);
+  await f.db.pool.query('UPDATE organisation_memberships SET is_owner=true');await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();
+  await openDomain.click();await input.waitFor();
+  await dialog.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
   await page.unroute('**/api/account/installations');
   await f.db.pool.query("UPDATE installations SET lease_expires_at=clock_timestamp()+interval '2 seconds' WHERE id=$1",[v.installationId]);
   await f.db.pool.query("UPDATE installation_services SET state='ready' WHERE installation_id=$1 AND service='remote_access'",[v.installationId]);
@@ -94,7 +102,7 @@ for(const {locale,replyDelayMs} of [{locale:'en',replyDelayMs:0},{locale:'es',re
   await f.db.pool.query('UPDATE organisation_memberships SET is_owner=false');await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();await section.waitFor({state:'detached'});assert.equal(new URL(page.url()).pathname,'/account/venues/'+v.venueId);
   await f.db.pool.query('UPDATE organisation_memberships SET is_owner=true');await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();
   await page.locator('main a[href$="/remote-access"]').click();
-  await input.waitFor();assert.equal(await page.getByRole('button',{name:c.remoteSetup,exact:true}).count(),0);
+  await openDomain.click();await input.waitFor();assert.equal(await page.getByRole('button',{name:c.remoteSetup,exact:true}).count(),0);
 
  }catch(error){
   // Keep the request sequence and current screen when a browser wait fails; omit cookies and bodies.

@@ -5,7 +5,14 @@ import '@waitron-io/ui-core/components/wt-icon';
 import '@waitron-io/ui-core/components/wt-lozenge';
 import './turnstile-widget.ts';
 import {cloudLogo} from './cloud-logo.ts';
+import type {PortalApp} from './app.ts';
 import type {Copy, Locale} from './locale.ts';
+
+export function factRow(app:PortalApp,href:string|undefined,label:string|ReturnType<typeof html>,trouble:boolean,value:unknown,description?:string,action:unknown=nothing){
+ const words=html`<span class="fact-words"><span class="fact-label">${label}</span> <span class="fact-value">${trouble?html`<dashboard-status-dot tone="warning"></dashboard-status-dot>`:nothing}${value}</span></span>`;
+ return href?html`<a class="venue-fact" href=${href} aria-description=${description??nothing} @click=${(event:MouseEvent)=>app.follow(event,href)}>${words}<wt-icon name="chevron-right"></wt-icon></a>`
+  :html`<div class="venue-fact">${words}${action}</div>`;
+}
 
 export function pageHeader(page: {copy: Copy; locale: Locale; setLocale(locale: Locale): void}, follow?: (event: MouseEvent) => void, account?: {signedIn: boolean; checking: boolean; business?: string | undefined; person: ReturnType<typeof html>; actions: ReturnType<typeof html>; refresh(): void}) {
   const c = page.copy;
@@ -105,4 +112,21 @@ export function retrySecurityRead(c: Copy, method: {
       if (section?.isConnected && method.error) focusRedLine(section);
     }}>${c.retry}</wt-button>
   </wt-form-actions>`;
+}
+
+export async function copyText(value: string) {
+  try { await navigator.clipboard.writeText(value); return 'venueDnsCopied' as const; }
+  catch { return 'connectCopyFailed' as const; }
+}
+
+export function dnsFields(c: Copy, record: {name: string; value: string}, disabled: boolean) {
+  const copy = async (event: Event, value: string) => {
+    const feedback = (event.currentTarget as HTMLElement).closest('.remote-confirmation, section')?.querySelector('.venue-dns-feedback');
+    const result = await copyText(value);
+    if (feedback?.isConnected) feedback.textContent = c[result];
+  };
+  return html`
+   <dt>${c.remoteRecordName}</dt><dd><span>${record.name}</span> <wt-button .disabled=${disabled} @click=${(event:Event)=>void copy(event,record.name)}>${c.venueDnsCopyName}</wt-button></dd>
+   <dt>${c.remoteRecordValue}</dt><dd><span>${record.value}</span> <wt-button .disabled=${disabled} @click=${(event:Event)=>void copy(event,record.value)}>${c.venueDnsCopyTarget}</wt-button></dd>
+  `;
 }

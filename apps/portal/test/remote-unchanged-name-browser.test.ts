@@ -46,16 +46,33 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    stage='remote navigation and startup';
    await page.goto('https://portal.test/account/venues/'+id+'/remote-access');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
    stage='initial remote settings';
-   await page.locator('.remote-setup wt-input[name=remoteHostname] input').waitFor();
+   await page.getByRole('button',{name:c.remoteCustom,exact:true}).waitFor();
    for(const custom of [false,true])for(const kind of ['staff','public'] as const){
     stage='remote saved-name read';
     saved=structuredClone(original);if(custom)saved.names![kind].current=`${kind}.cafe.example`;
     await page.evaluate(async({id,kind})=>{const app=(window as any).app;await app.remote.open(id);app.remote.choose(kind);},{id,kind});
-    const section=page.locator('.remote-setup'),input=section.locator('wt-input[name=remoteHostname] input');
-    const review=section.getByRole('button',{name:c.remoteReview,exact:true});
-    const confirmation=section.getByRole('group',{name:c.remoteConfirmTitle,exact:true});
+    const section=page.locator('.remote-setup'),dialog=page.locator('wt-modal.action-window'),input=dialog.locator('wt-input[name=remoteHostname] input');
+    const review=dialog.getByRole('button',{name:c.remoteReview,exact:true});
+    const confirmation=dialog.filter({has:page.getByRole('button',{name:c.addressStopConfirm,exact:true})});
     const current=saved.names![kind].current,start=calls.length;
-    assert.equal(await input.inputValue(),custom?current:'','only an own domain stands in the field');
+    if(custom){
+     assert.equal(await input.count(),0);
+     assert.equal(await review.count(),0);
+     assert.equal(await section.getByRole('button',{name:c.addressStop.replace('{a}',current),exact:true}).count(),1);
+     for(const value of [current,`  ${current.toUpperCase()}.  `]){
+      await page.evaluate(async value=>{const r=(window as any).app.remote;r.edit(value);await r.preview();await r.apply();},value);
+      assert.equal(await confirmation.count(),0);assert.equal(await dialog.locator('.remote-confirmation').count(),0);
+      assert.equal(calls.length,start);
+     }
+     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+     if(kind==='staff'&&process.env.REMOTE_UNCHANGED_RECEIPT_DIR){
+      await mkdir(process.env.REMOTE_UNCHANGED_RECEIPT_DIR,{recursive:true});
+      await page.screenshot({path:`${process.env.REMOTE_UNCHANGED_RECEIPT_DIR}/${locale}-${theme}-${width}.png`,fullPage:true});
+     }
+     continue;
+    }
+    await page.getByRole('button',{name:c.remoteCustom,exact:true}).click();
+    assert.equal(await input.inputValue(),'');
     assert.equal(await review.isDisabled(),true);
     for(const value of [current,`  ${current.toUpperCase()}.  `]){
      stage='remote unchanged-name refusal';
@@ -63,33 +80,31 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
      assert.equal(await review.isDisabled(),true,'Review waits for a different cleaned name');
      await review.evaluate(button=>(button as HTMLButtonElement).click());await input.press('Enter');
      await page.evaluate(()=>{const app=(window as any).app;return app.remote.preview().then(()=>app.remote.apply());});
-     assert.equal(await confirmation.count(),0);assert.equal(calls.length,start,'unchanged names send no DNS or apply');
+     assert.equal(await confirmation.count(),0);assert.equal(await dialog.locator('.remote-confirmation').count(),0);assert.equal(calls.length,start,'unchanged names send no DNS or apply');
     }
     stage='remote invalid-name feedback';
     await input.fill(current+'..');assert.equal(await review.isEnabled(),true,'two trailing dots still need invalid-name feedback');
-    await review.click();await section.locator('wt-input[name=remoteHostname]').getByText(c.remoteInvalid,{exact:true}).waitFor();
+    await review.click();await dialog.locator('wt-input[name=remoteHostname]').getByText(c.remoteInvalid,{exact:true}).waitFor();
     assert.equal(await input.getAttribute('aria-invalid'),'true');assert.equal(calls.length,start);
     await input.fill(current);assert.equal(await review.isDisabled(),true);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-    if(custom&&kind==='staff'&&process.env.REMOTE_UNCHANGED_RECEIPT_DIR){
-     await mkdir(process.env.REMOTE_UNCHANGED_RECEIPT_DIR,{recursive:true});
-     await page.screenshot({path:`${process.env.REMOTE_UNCHANGED_RECEIPT_DIR}/${locale}-${theme}-${width}.png`,fullPage:true});
-    }
     const target=`${kind}.changed.example`;
     stage='remote changed-name review';
     await input.fill(`  ${target.toUpperCase()}.  `);assert.equal(await review.isEnabled(),true);
-    await review.click();await confirmation.waitFor();
+    await review.click();await dialog.locator('.remote-confirmation').waitFor();
     assert.deepEqual(calls.slice(start),[{path:'/remote-access/dns',body:{installationId:id,kind,hostname:target}}]);
     stage='remote changed-name save';
-    await confirmation.getByRole('button',{name:c.remoteConfirm,exact:true}).click();await section.getByText(c.remoteSaved,{exact:true}).waitFor();
+    await dialog.getByRole('button',{name:c.remoteConfirm,exact:true}).click();await section.getByText(c.remoteSaved,{exact:true}).waitFor();
     assert.deepEqual(calls[start+1],{path:'/remote-access/apply',body:{installationId:id,kind,hostname:target,expectedRevision:'1'}});
-    assert.equal(await review.isDisabled(),true,'the saved target is now unchanged');
+    assert.equal(await review.count(),0,'an active domain must be removed before another is entered');
     stage='remote assigned-name review and save';
-    await section.getByRole('button',{name:c.remoteUseAssigned,exact:true}).click();
-    await confirmation.waitFor();assert.equal(await confirmation.locator('strong').innerText(),original.names![kind].assigned);assert.equal(calls.length,start+2,'switching back to assigned needs no DNS lookup');
-    await confirmation.getByRole('button',{name:c.remoteUseAssigned,exact:true}).click();await section.getByText(c.remoteSaved,{exact:true}).waitFor();
+    await section.getByRole('button',{name:c.addressStop.replace('{a}',target),exact:true}).click();
+    await confirmation.getByRole('dialog').waitFor();assert.equal(await confirmation.locator('strong').innerText(),original.names![kind].assigned);assert.equal(calls.length,start+2,'switching back to assigned needs no DNS lookup');
+    await confirmation.getByRole('button',{name:c.addressStopConfirm,exact:true}).click();await section.getByText(c.remoteSaved,{exact:true}).waitFor();
     assert.deepEqual(calls[start+2],{path:'/remote-access/apply',body:{installationId:id,kind,hostname:original.names![kind].assigned,expectedRevision:'2'}});
+    await page.getByRole('button',{name:c.remoteCustom,exact:true}).click();
     assert.equal(await input.inputValue(),'');assert.equal(await review.isDisabled(),true);assert.equal(calls.length,start+3);
+    await page.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
    }
   }catch(error){if(failedPage&&trace)await failPortalWait(failedPage,trace,stage,error,details=>t.diagnostic(details));throw error;}finally{await browser.close();}
  });

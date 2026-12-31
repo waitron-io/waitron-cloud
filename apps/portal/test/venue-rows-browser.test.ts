@@ -183,7 +183,7 @@ for (const [locale, remove] of [['en', 'Remove Café Sol'], ['es', 'Quitar Café
   assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), true);
   await page.getByRole('button', {name: c.more, exact: true}).click();
   assert.deepEqual((await page.locator('main wt-disclosure a').allTextContents()).map(text => text.trim()),
-    [c.venueDetails, c.translationConsent, c.sentReports, locale === 'en' ? 'Diagnostics' : 'Diagnóstico', remove]);
+    [c.venueDetails, c.venueEmailPage, c.translationConsent, c.sentReports, locale === 'en' ? 'Diagnostics' : 'Diagnóstico', remove]);
   await page.getByRole('link', {name: remove, exact: true}).click();
   await page.getByRole('heading', {level: 1, name: remove, exact: true}).waitFor();
   assert.equal(await page.title(), remove + ' · Waitron Cloud');

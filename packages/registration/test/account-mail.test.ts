@@ -299,7 +299,7 @@ for(const locale of ['en','es'] as const)test(`the lost domain notice covers all
     venueId:'33333333-4444-4555-8666-777777777777',domain:'cafesol.example'};
   const notice=accountMail(new URL('https://cloud.example.test'),'venue_signing_lost',message);
   assert.equal(notice.text,(locale==='en'
-    ?'Email for cafesol.example uses the Waitron address. Check your email records in Remote access.'
-    :'El correo de cafesol.example usa la dirección de Waitron. Revisa tus registros de correo en Acceso remoto.')
+    ?'Email for cafesol.example uses the Waitron address. Your email records are under More → Venue email.'
+    :'El correo de cafesol.example usa la dirección de Waitron. Tus registros de correo están en Más → Correo del local.')
     +`\nhttps://cloud.example.test/account#lang=${locale}`);
 });

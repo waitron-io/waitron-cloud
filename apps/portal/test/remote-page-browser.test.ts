@@ -20,7 +20,7 @@ function hold() {
   return {held: new Promise<void>(resolve => { release = resolve; }), release};
 }
 
-async function portal(t: TestContext, {stopped = false, blocked = false, email = false, freshProof = true} = {}) {
+async function portal(t: TestContext, {stopped = false, ownerStopped = false, blocked = false, email = false, freshProof = true} = {}) {
   const page = await browser.newPage({locale: 'en'});
   t.after(() => page.close());
   page.setDefaultTimeout(4000);
@@ -49,11 +49,11 @@ async function portal(t: TestContext, {stopped = false, blocked = false, email =
       if (refusal) return route.fulfill({status: refusal, json: {error: 'temporarily_unavailable'}});
       const name = (host: string) => ({assigned: host, current: host, recordMoved: false, certificateNotAfter: null});
       return route.fulfill({json: {installationId: body.installationId, revision: 1, revoked: off,
-        names: {staff: name(staff(body.installationId)), public: name('menu.example.test')}, guestMenu: menu(body.installationId, false),
+        names: {staff: name(staff(body.installationId)), public: name('menu.example.test')}, guestMenu: menu(body.installationId, ownerStopped),
         ...(email && {venueEmail: {replyTo: null, domain: {address: null, records: []}}}),
         service: {state: 'ready', health: 'unknown', observedAt: null, validUntil: null}}});
     }
-    if (endpoint === '/guest-menu/takedown') { await state.change; return route.fulfill({json: menu(body.venueId, true)}); }
+    if (endpoint === '/guest-menu/enable') { await state.change; return route.fulfill({json: menu(body.venueId, false)}); }
     const data: Record<string, unknown> = {
       '/session': {accountId: 'owner', expiresAt: '2099-01-01T00:00:00Z'}, '/session/activity': {accountId: 'owner', expiresAt: '2099-01-01T00:00:00Z'},
       '/action-proof': {methods: ['app', 'recovery'], freshUntil: freshProof ? '2099-01-01T00:00:00Z' : null},
@@ -81,6 +81,8 @@ test('Remote access opens by itself under its title, with one way back and one R
   await open(remote(alba));
   await settings(alba).waitFor();
   await title.waitFor();
+  assert.equal(await page.getByRole('region', {name: c.guestMenuTitle, exact: true}).count(), 0);
+  assert.equal(await page.getByText(c.guestMenuAllowed, {exact: true}).isVisible(), false);
   assert.deepEqual(reads, [alba]);
   assert.equal(await page.title(), 'Remote access · Alba · Waitron Cloud');
   assert.equal(await refresh.count(), 1);
@@ -90,7 +92,7 @@ test('Remote access opens by itself under its title, with one way back and one R
   const levels = await page.locator('main :is(h1,h2,h3,h4,h5,h6)').evaluateAll(headings => headings.map(heading => Number(heading.tagName[1])));
   assert.equal(levels[0], 1);
   assert.equal(levels.filter(level => level === 1).length, 1);
-  assert.ok(levels.includes(3), 'the email settings have headings of their own');
+  assert.equal(await page.locator('#venue-email-reply').count(), 0, 'email settings have their own page');
   levels.reduce((before, level) => { assert.ok(level <= before + 1, levels.join()); return level; });
   await page.locator('main').getByRole('link', {name: 'Alba', exact: true}).click();
   await at(venuePage(alba));
@@ -114,14 +116,16 @@ for (const stopped of [false, true]) test(`a slow first reply for a ${stopped ? 
 test('settings read before the venue stopped are dropped and read again', async t => {
   const {page, state, reads, open, hostname, settings, refresh} = await portal(t), {held, release} = hold();
   await open(remote(alba));
+  await page.getByRole('button',{name:c.remoteCustom,exact:true}).click();
   await hostname.fill('typed.example');
+  await page.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
   state.stopped = true; state.status = held;
   await refresh.click();
   await page.getByText(c.accessStopped, {exact: true}).waitFor();
   assert.equal(await settings(alba).count(), 0);
   release();
   await settings(alba).waitFor();
-  await page.getByRole('region', {name: c.guestMenuTitle, exact: true}).waitFor();
+  assert.equal(await page.getByRole('region', {name: c.guestMenuTitle, exact: true}).count(), 0);
   assert.equal(await hostname.count(), 0);
   assert.deepEqual(reads, [alba, alba, alba]);
   await refresh.click();
@@ -181,18 +185,23 @@ test('a refusal showing when the venue stops stays, with one read for the Refres
 test('settings and typed text stay inside the venue and are dropped on leaving it', async t => {
   const {page, reads, open, at, hostname, settings} = await portal(t);
   await open(remote(alba));
+  await page.getByRole('button',{name:c.remoteCustom,exact:true}).click();
   await hostname.fill('typed.example');
+  await page.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
   await page.locator('main').getByRole('link', {name: 'Alba', exact: true}).click();
   await at(venuePage(alba));
   await page.goBack();
   await at(remote(alba));
+  await page.getByRole('button',{name:c.remoteCustom,exact:true}).click();
   assert.equal(await hostname.inputValue(), 'typed.example');
+  await page.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
   assert.deepEqual(reads, [alba]);
   await page.locator('#account-nav').getByRole('link', {name: c.venues, exact: true}).click();
   await at('/account');
   await page.goBack();
   await at(remote(alba));
   await settings(alba).waitFor();
+  await page.getByRole('button',{name:c.remoteCustom,exact:true}).click();
   assert.equal(await hostname.inputValue(), '');
   assert.deepEqual(reads, [alba, alba]);
 });
@@ -216,18 +225,21 @@ test('a late reply for a venue already left does not draw', async t => {
 });
 
 test('Refresh reads the settings and the list, and nothing while a change is sent', async t => {
-  const {page, state, reads, lists, open, settings, refresh} = await portal(t), {held, release} = hold();
+  const {page, state, reads, lists, open, settings, refresh} = await portal(t, {ownerStopped: true}), {held, release} = hold();
   await open(remote(alba));
   await settings(alba).waitFor();
   await refresh.click();
   await settle(page);
   assert.deepEqual([reads.length, lists()], [2, 2]);
+  assert.equal(await page.locator('#guest-menu-status-' + alba).innerText(), 'Menu sharing stopped');
   state.change = held;
-  await page.getByRole('button', {name: c.guestMenuBlock, exact: true}).click();
+  await page.getByRole('button', {name: c.guestMenuEnable, exact: true}).click();
   assert.ok(await refresh.isDisabled());
   await refresh.evaluate(button => (button as HTMLElement).click());
   release();
-  await page.getByText(c.guestMenuBlocked, {exact: true}).waitFor();
+  await page.getByText(c.guestMenuAllowed, {exact: true}).waitFor();
+  await focused(page, '#guest-menu-status-' + alba);
+  assert.equal(await page.getByRole('region', {name: c.guestMenuTitle, exact: true}).count(), 0);
   assert.deepEqual([reads.length, lists()], [2, 2]);
   assert.ok(await refresh.isEnabled());
 });
@@ -238,6 +250,7 @@ test('Refresh reads nothing while a code is asked, and the typed name stays', as
     records: [{type: 'CNAME', name: 'staff.cafe.example', value: staff(alba)}]}}));
   await open(remote(alba));
   await settings(alba).waitFor();
+  await page.getByRole('button',{name:c.remoteCustom,exact:true}).click();
   await hostname.fill('staff.cafe.example');
   await page.getByRole('button', {name: c.remoteReview, exact: true}).click();
   await page.getByRole('button', {name: c.remoteConfirm, exact: true}).click();
@@ -247,6 +260,8 @@ test('Refresh reads nothing while a code is asked, and the typed name stays', as
   await settle(page);
   assert.deepEqual([reads.length, lists()], [1, 1]);
   await code.waitFor();
+  await page.getByRole('button', {name: c.billingBackupCancel, exact: true}).click();
+  await page.getByRole('button', {name: c.remoteCustom, exact: true}).click();
   assert.equal(await hostname.inputValue(), 'staff.cafe.example');
 });
 

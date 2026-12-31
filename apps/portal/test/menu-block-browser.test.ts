@@ -23,13 +23,13 @@ const law={ground:'law',rule:'Synthetic law, article 1',facts:'A <b>synthetic</b
  authority:null,orderReference:null,orderDate:null,scope:null,challenge:null,since:'2026-12-22T11:04:00.000Z',ownerBlocked:false,contactEmail};
 const order={...law,ground:'order',rule:null,facts:null,explanation:'Synthetic reason',reportLed:false,
  authority:'Synthetic authority',orderReference:'1/2026',orderDate:'2026-12-21',scope:'Synthetic place',challenge:'Appeal to the synthetic court'};
-interface Options {locale?:Locale;width?:number;colorScheme?:'light'|'dark';timezoneId?:string;connectedRequired?:true;failed?:true;listed?:boolean;stale?:boolean}
+interface Options {locale?:Locale;width?:number;colorScheme?:'light'|'dark';timezoneId?:string;connectedRequired?:true;failed?:true;listed?:boolean;ownerStopped?:boolean}
 
-async function portal(waitronBlock:object|undefined,{locale='en',width=390,colorScheme='light',timezoneId='Europe/Madrid',connectedRequired,failed,listed=true,stale=false}:Options={}){
+async function portal(waitronBlock:object|undefined,{locale='en',width=390,colorScheme='light',timezoneId='Europe/Madrid',connectedRequired,failed,listed=true,ownerStopped=false}:Options={}){
  const context=await browser.newContext({locale,timezoneId,colorScheme,viewport:{width,height:900}}),page=await context.newPage(),c=translations[locale];
  page.setDefaultTimeout(5000);
  let reads=0;
- const guestMenu=(blocked:boolean)=>({version:1,venueId:id,live:true,revision:1,state:blocked?'blocked':'off',...(blocked?{waitronBlock}:{})});
+ const guestMenu=(blocked:boolean)=>({version:1,venueId:id,live:true,revision:1,state:blocked?'blocked':'off',...(blocked&&waitronBlock?{waitronBlock}:{})});
  await page.route('https://portal.test/account/venues/'+id+'/remote-access',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><html><head><title>Waitron Cloud</title></head><body><div id="portal"></div></body></html>'}));
  await page.route('**/api/account/**',async route=>{
   switch(new URL(route.request().url()).pathname){
@@ -42,9 +42,9 @@ async function portal(waitronBlock:object|undefined,{locale='en',width=390,color
      services:['continuous_backup','remote_access','retained_snapshots'].map(service=>({service,state:'unconfigured',health:'unknown',failure:null,observedAt:null}))}]}});
    case '/api/account/remote-access/status':
     if(failed&&!reads++)return route.fulfill({status:503,json:{error:'unavailable'}});
-    return route.fulfill({json:{installationId:id,revision:1,revoked:false,names:null,guestMenu:guestMenu(!!waitronBlock&&!stale),...(connectedRequired?{connectedRequired}:{}),
+    return route.fulfill({json:{installationId:id,revision:1,revoked:false,names:null,guestMenu:ownerStopped?{...guestMenu(false),state:'blocked'}:guestMenu(!!waitronBlock),...(connectedRequired?{connectedRequired}:{}),
      service:{state:'unconfigured',health:'unknown',observedAt:null,validUntil:null}}});
-   case '/api/account/guest-menu/takedown':
+   case '/api/account/guest-menu/enable':
     return route.fulfill({json:guestMenu(true)});
    default:
     return route.fulfill({status:503,json:{error:'unavailable'}});
@@ -54,9 +54,10 @@ async function portal(waitronBlock:object|undefined,{locale='en',width=390,color
  await page.addStyleTag({content:styles});
  await page.addScriptTag({content:bundle.outputFiles[0]!.text});
  const trigger=page.getByRole('button',{name:c.remoteSetup,exact:true}),region=page.getByRole('region',{name:c.guestMenuTitle,exact:true});
- await (failed?trigger:region).waitFor();
+ const ready=async()=>page.locator('[id^=guest-menu-status-]').waitFor({state:'attached'});
+ if(failed)await trigger.waitFor();else await ready();
  const rows=()=>region.locator('dl.pairing-details > dt').evaluateAll(terms=>terms.map(term=>[term.textContent!.trim(),term.nextElementSibling!.textContent!.replace(/\s+/g,' ').trim()]));
- return {context,page,trigger,region,rows,async open(){if(failed)await trigger.click();await region.waitFor();}};
+ return {context,page,trigger,region,rows,async open(){if(failed)await trigger.click();await ready();}};
 }
 async function assertAccessible(page:Awaited<ReturnType<typeof portal>>['page']){
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -207,29 +208,30 @@ test('a menu that requires a plan still shows the block',async()=>{
   assert.equal(await p.region.getByRole('button').count(),0);
  }finally{await p.context.close();}
 });
-test('a menu that Waitron has not blocked has no closed-section line and keeps its button',async()=>{
+test('an unblocked menu has no block notice or sharing action',async()=>{
  const p=await portal(undefined);
  try{
   assert.equal(await p.page.getByText('Blocked by Waitron').count(),0);
   await p.open();
-  assert.equal(await p.region.getByRole('button',{name:translations.en.guestMenuBlock,exact:true}).count(),1);
+  assert.equal(await p.region.getByRole('button').count(),0);
+  assert.equal(await p.region.count(),0);
   assert.deepEqual(await p.rows(),[]);
  }finally{await p.context.close();}
 });
 test("a block found by the owner's own press takes the button away and moves focus to the state",async()=>{
- const p=await portal({...law,ownerBlocked:true},{stale:true,listed:false});
+ const p=await portal({...law,ownerBlocked:true},{ownerStopped:true,listed:false});
  try{
   await p.open();
-  await p.region.getByRole('button',{name:translations.en.guestMenuBlock,exact:true}).click();
+  await p.region.getByRole('button',{name:'Share again',exact:true}).click();
   const state=p.region.getByRole('status').getByText(words.en.blocked,{exact:true});
   await state.waitFor();
   assert.equal(await p.region.getByRole('button').count(),0);
   await p.page.waitForFunction(()=>document.activeElement?.id.startsWith('guest-menu-status-'));
  }finally{await p.context.close();}
 });
-for(const [endpoint,label,lost] of [['guest-menu/takedown','guestMenuBlock',false],['guest-menu/takedown','guestMenuBlock',true]] as const){
+for(const [endpoint,label,lost] of [['guest-menu/enable','guestMenuEnable',false],['guest-menu/enable','guestMenuEnable',true]] as const){
  test(`a ${lost?'lost':'refused'} remote action focuses the error beside ${label}`,async()=>{
-  const p=await portal(undefined);
+  const p=await portal(undefined,{ownerStopped:true});
   try{
    await p.open();
    await p.page.route('**/api/account/'+endpoint,route=>lost?route.abort():route.fulfill({status:429,json:{error:'rate_limited'}}));

@@ -12,9 +12,9 @@ const bundle=await build({stdin:{contents:`
  new PortalApp(document.querySelector('#portal'));
 `,resolveDir:new URL('..',import.meta.url).pathname},bundle:true,write:false,format:'iife',target:'es2023'});
 const styles=await readFile(new URL('../src/styles.css',import.meta.url),'utf8');
-const csrf='A'.repeat(43),id='12345678-1234-4234-8234-123456789abc',url='https://portal.test/account/venues/'+id+'/remote-access';
-const labels={en:{open:'Remote access',title:'Email sender',help:'Use your venue name on your emails.',domainPending:'Waitron sends from its own address while domain sending is pending.',reply:'Replies go to',defaultReply:'Replies go to your sending address by default.',saved:'Reply address saved.',reset:'Use standard sender',cleared:'Standard sender restored.',refresh:'Refresh',address:'Sending address',saveDomain:'Save sending address',records:'DNS records',recordName:'Name',recordValue:'Target',copy:'Copy target',pdf:'Download DNS records',verified:'Verified',unknown:'Unknown',connectedRequired:'Remote access comes with the Connected plan.'},
- es:{open:'Acceso remoto',title:'Remitente del correo',help:'Usa el nombre de tu local en tus correos.',domainPending:'Waitron usa su propia dirección mientras se habilita el envío desde tu dominio.',reply:'Enviar respuestas a',defaultReply:'Por defecto, las respuestas van a tu dirección de envío.',saved:'Dirección de respuesta guardada.',reset:'Usar remitente habitual',cleared:'Remitente habitual restaurado.',refresh:'Actualizar',address:'Dirección de envío',saveDomain:'Guardar dirección de envío',records:'Registros DNS',recordName:'Nombre',recordValue:'Destino',copy:'Copiar destino',pdf:'Descargar registros DNS',verified:'Verificado',unknown:'Desconocido',connectedRequired:'El plan Connected incluye el acceso remoto.'}};
+const csrf='A'.repeat(43),id='12345678-1234-4234-8234-123456789abc',url='https://portal.test/account/venues/'+id+'/email';
+const labels={en:{open:'Remote access',title:'Email sender',help:'Use your venue name on your emails.',domainPending:'Waitron sends from its own address while domain sending is pending.',reply:'Replies go to',defaultReply:'Replies go to your sending address by default.',saved:'Reply address saved.',reset:'Use standard sender',cleared:'Standard sender restored.',refresh:'Refresh',address:'Sending address',saveDomain:'Save sending address',records:'DNS records',recordName:'Name',recordValue:'Target',copy:'Copy target',pdf:'Download DNS records',verified:'Verified',unknown:'Unknown',connectedRequired:'Email settings come with the Connected plan.'},
+ es:{open:'Acceso remoto',title:'Remitente del correo',help:'Usa el nombre de tu local en tus correos.',domainPending:'Waitron usa su propia dirección mientras se habilita el envío desde tu dominio.',reply:'Enviar respuestas a',defaultReply:'Por defecto, las respuestas van a tu dirección de envío.',saved:'Dirección de respuesta guardada.',reset:'Usar remitente habitual',cleared:'Remitente habitual restaurado.',refresh:'Actualizar',address:'Dirección de envío',saveDomain:'Guardar dirección de envío',records:'Registros DNS',recordName:'Nombre',recordValue:'Destino',copy:'Copiar destino',pdf:'Descargar registros DNS',verified:'Verificado',unknown:'Desconocido',connectedRequired:'El plan Connected incluye los ajustes del correo.'}};
 
 const signingLabels={
  en:{alias:'Email signing alias',aliasStatus:'Alias status',from:'From in the test inbox',notStarted:'Signing not started',
@@ -29,7 +29,7 @@ function deferred(){
  return {promise,resolve};
 }
 
-test('a venue owner can save a reply address from Remote access',async t=>{
+test('a venue owner can save a reply address from Venue email',async t=>{
  const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
  const receipts=process.env.VENUE_EMAIL_RECEIPT_DIR;
  if(receipts)await mkdir(receipts,{recursive:true});
@@ -99,8 +99,13 @@ test('a venue owner can save a reply address from Remote access',async t=>{
    await page.goto(url);await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
    const sender=page.getByRole('region',{name:c.title,exact:true}),reply=sender.getByRole('textbox',{name:c.reply,exact:true});
    await reply.waitFor();
+   assert.deepEqual(await page.getByRole('alert').allTextContents(),[],'opening email should not show a failure');
    const domainPending=sender.getByText(c.domainPending,{exact:true});
-   assert.equal(await sender.getByText(c.help,{exact:true}).isVisible(),true);
+   assert.equal(await sender.getByRole('heading',{name:c.title,exact:true}).count(),0);
+   assert.equal(await sender.getByText(c.help,{exact:true}).count(),0);
+   assert.equal(await sender.locator('.venue-email-options').getByRole('heading').count(),2,'only the two editable choices have headings');
+   assert.equal(await sender.locator('wt-input').getByRole('textbox').count(),2);
+   assert.equal(await sender.locator('form wt-button[variant=primary]').count(),2);
    assert.equal(await domainPending.isVisible(),true,'no signing status is shown yet');
    assert.equal(await sender.getByRole('checkbox').count(),0,'the email form has no tick box');
    registered=true;
@@ -116,7 +121,7 @@ test('a venue owner can save a reply address from Remote access',async t=>{
    await confirmation.waitFor();
    assert.deepEqual(requests,[{installationId:id,replyTo:'office@example.test'}]);
    assert.deepEqual(tokens,[csrf]);
-   assert.equal(await reply.evaluate(element=>element===document.activeElement),true);
+   assert.equal(await reply.evaluate(element=>element.matches(':focus')),true);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    if(receipts){
     await sender.evaluate(element=>element.scrollIntoView({block:'center'}));
@@ -133,6 +138,7 @@ test('a venue owner can save a reply address from Remote access',async t=>{
    await page.getByRole('button',{name:c.refresh,exact:true}).click();
    await sender.getByRole('alert').waitFor({state:'hidden'});
    await t.waitFor(async()=>assert.equal(await reply.inputValue(),'office@example.test'),{timeout:3000});
+   assert.equal(await sender.locator("form:has(#venue-email-reply)").getByText(signing.resetHelp,{exact:true}).count(),1);
    await sender.getByRole('button',{name:c.reset,exact:true}).click();
    await sender.getByRole('status').filter({hasText:c.cleared}).waitFor();
    assert.deepEqual(requests.at(-1),{installationId:id,replyTo:''});
@@ -140,9 +146,12 @@ test('a venue owner can save a reply address from Remote access',async t=>{
    const from=sender.getByRole('textbox',{name:c.address,exact:true});
    assert.equal(await from.count(),1,'the owner can enter a sending address');
    await from.fill('bookings@cafe.example.test');
+   await page.route('**/venue-email/save-domain',route=>route.fulfill({status:400,json:{error:'invalid'}}),{times:1});
+   await sender.getByRole('button',{name:c.saveDomain,exact:true}).click();
+   assert.equal(await sender.getByRole('alert').innerText(),locale==='en'?'This address is not valid.':'Esta dirección no es válida.');
    await page.route('**/venue-email/save-domain',route=>route.fulfill({status:429,json:{error:'rate_limited'}}),{times:1});
    await sender.getByRole('button',{name:c.saveDomain,exact:true}).click();
-   await page.locator('.remote-setup').getByRole('alert').waitFor();
+   await sender.getByRole('alert').waitFor();
    const failure=sender.locator('form:has(#venue-email-from) wt-form-actions').getByRole('alert');
    assert.equal(await failure.count(),1);
    assert.ok(await failure.evaluate(line=>line.matches(':focus')));
@@ -165,6 +174,10 @@ test('a venue owner can save a reply address from Remote access',async t=>{
    await page.getByRole('button',{name:c.refresh,exact:true}).click();
    await signingStatus(signing.waiting).waitFor();
    assert.equal(await domainPending.isVisible(),true,'signing is still waiting');
+   const target=await list.getByText(emailAlias.value,{exact:true}).boundingBox();
+   const copy=await list.getByRole('button',{name:c.copy,exact:true}).first().boundingBox();
+   assert.ok(target&&copy&&target.x+target.width+8<=copy.x&&copy.y<target.y+target.height&&target.y<copy.y+copy.height,
+    'Copy stays beside the long signing target with room between them');
    const rows=[emailAlias,remoteAlias];
    for(const [i,alias] of rows.entries()){
     await list.getByRole('button',{name:c.copy,exact:true}).nth(i).click();
@@ -212,7 +225,7 @@ test('a venue owner can save a reply address from Remote access',async t=>{
    assert.equal(await domainPending.isVisible(),true,'signing failed');
    await list.getByText(signing.aliasStatus,{exact:true}).waitFor();
    await fromStatus.waitFor();
-   await sender.getByText(signing.resetHelp,{exact:false}).waitFor();
+   await sender.getByText(signing.resetHelp,{exact:true}).waitFor();
    if(receipts)await page.screenshot({path:`${receipts}/failed-${locale}-${colorScheme}-${width}.png`,fullPage:true});
    await sender.getByRole('button',{name:c.reset,exact:true}).click();
    await sender.getByRole('status').filter({hasText:c.cleared}).waitFor();

@@ -174,7 +174,7 @@ button:disabled { cursor: default; opacity: .6; }
 #account-businesses :is(h3,strong,dd) { overflow-wrap: anywhere; }
 
 .installation { border-block-start: 1px solid var(--wt-color-border); margin-block: 1rem; padding-block: .75rem; }
-.installation:has(> .restaurant-cards, > .sent-reports, > wt-card) { border: 0; padding: 0; margin: 0; }
+.installation:has(> .restaurant-cards, > .sent-reports, > .remote-setup, > wt-card) { border: 0; padding: 0; margin: 0; }
 .restaurant-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
 .backup-list > :has(+ wt-banner) { border-bottom: 1px solid var(--wt-color-border); }
 .backup-list > wt-banner { display: block; margin-block: 1rem; }
@@ -210,16 +210,18 @@ summary { cursor: pointer; padding-block: .75rem; }
 .remote-closed { display: flex; align-items: center; gap: .75rem; }
 .remote-closed wt-button { flex: none; }
 .remote-closed strong { display: inline-block; }
-.remote-setup :is(.action-proof, .remote-confirmation) wt-button[slot=cancel], #remote-review { min-inline-size: max-content; }
-#address-question, #stop-domain, .own-domain::part(heading) { font-size: 1rem; }
-.remote-setup :is(#remote-name-public, #address-question, #stop-domain):focus { outline: none; }
-.remote-setup details { margin-block: .25rem; }
-.venue-email-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 1rem; }
+/* Keep the focusable refusal in the button row. A directly slotted row hands it to the dialog. */
+.dns-record dt { font-size: .875rem; color: var(--wt-color-text-muted); }
+.dns-record dt:not(:first-child) { margin-block-start: .75rem; }
+.dns-record dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.dns-record dd:has(wt-button) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .75rem; }
+.remote-actions { width: 100%; }
+.remote-actions wt-button[slot=cancel], #remote-review { min-inline-size: max-content; }
+.remote-setup #remote-name-public:focus { outline: none; }
+.venue-email-options { display: grid; align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 1rem; }
 .venue-email-options h3 { font-size: 1rem; margin-block: .5rem; }
-.venue-email-options input[type="email"] {
-  box-sizing: border-box; width: 100%; min-width: 0; padding: .5rem; font: inherit;
-  color: var(--wt-color-text); background: var(--wt-color-bg); border: 1px solid var(--wt-color-text-muted); border-radius: .35rem;
-}
+.venue-email-options :is(wt-input, .help, p[role="status"]) { margin: 0; }
+.venue-email-options p:empty { display: none; }
 
 .separator { align-items: center; display: flex; gap: .75rem; margin: 1.25rem 0; }
 .separator::before, .separator::after { background: var(--wt-color-border); content: ""; flex: 1; height: 1px; }
@@ -365,7 +367,7 @@ section > .venue-link strong { min-width: min(30%, 9rem); }
 .fact-label, .fact-value { display: block; overflow-wrap: anywhere; }
 .fact-label { color: var(--wt-color-text-muted); }
 .fact-value { min-height: 1lh; font-size: 1rem; font-weight: 600; }
-.fact-value dashboard-status-dot { vertical-align: middle; }
+.fact-value dashboard-status-dot, .remote-setup > [role=status] dashboard-status-dot { vertical-align: middle; }
 .venue-fact wt-icon { flex: none; color: var(--wt-color-text-muted); }
 a.venue-fact:hover .fact-value { color: var(--wt-color-primary); }
 .restaurant-cards > wt-card > wt-disclosure, .billing-tax > wt-disclosure {
@@ -380,8 +382,8 @@ a.venue-fact:hover .fact-value { color: var(--wt-color-primary); }
 .tap-link wt-icon { color: inherit; }
 .venue-link wt-icon { --wt-font-size-md: 1.25rem; }
 .tap-link:has(+ .restaurant-title) wt-icon { --wt-font-size-md: 1.25rem; }
-.installation > wt-card > :is(p, .remote-setup):first-child, .installation > wt-card > :is(section, .venue-details, .remote-setup) > p:first-child,
-.installation > wt-card > .remote-setup > [role=status]:first-child > p:first-child, .installation > wt-card > .venue-details > dl:first-child { margin-block-start: 0; }
+.installation > wt-card > p:first-child, .installation > wt-card > :is(section, .venue-details) > p:first-child,
+.remote-setup > [role=status]:first-child > p:first-child, .installation > wt-card > .venue-details > dl:first-child { margin-block-start: 0; }
 .installation :is(h2,h3) { font-size: 1rem; }
 :is(.restaurant-cards, .billing-tax) wt-disclosure::part(section) { padding: 0; }
 .restaurant-cards wt-disclosure::part(header) {
@@ -412,13 +414,13 @@ section > wt-form-actions.in-place { --wt-form-actions-surface: transparent; }
 .backup-list .file-line > wt-button { margin-inline-start: auto; }
 /* The basis is about a date and time: with less room than that beside it, Download takes a line of its own. */
 .backup-list .file-line > div { flex: 1 1 7rem; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.backup-list :is(.backup-file, wt-disclosure, .more-files) { display: block; border-top: 1px solid var(--wt-color-border); }
+.backup-list :is(.backup-file, .more-files), :is(.backup-list wt-disclosure, wt-disclosure.local-network) { display: block; border-top: 1px solid var(--wt-color-border); }
 .backup-list .more-files { display: flex; justify-content: end; }
 .backup-list .preparation::part(header) { padding-block: 1rem; grid-template-rows: auto auto; }
-.backup-list wt-disclosure::part(header) { grid-template-rows: minmax(3.4375rem, auto) auto; padding: 0; }
-.backup-list wt-disclosure::part(heading) { font-size: .875rem; }
-.backup-list wt-disclosure::part(body) { padding: 0; }
-.backup-list wt-disclosure[open]::part(header) { border-bottom: 0; }
+:is(.backup-list wt-disclosure, wt-disclosure.local-network)::part(header) { grid-template-rows: minmax(3.4375rem, auto) auto; padding: 0; }
+:is(.backup-list wt-disclosure, wt-disclosure.local-network)::part(heading) { font-size: .875rem; }
+:is(.backup-list wt-disclosure, wt-disclosure.local-network)::part(body) { padding: 0; }
+:is(.backup-list wt-disclosure, wt-disclosure.local-network)[open]::part(header) { border-bottom: 0; }
 .backup-list .deadline { display: block; font-size: .875rem; font-weight: 400; margin-block-start: .25rem; }
 .backup-list .backup-file > p { margin-block-start: 0; }
 .backup-list.selecting { --edge: calc(var(--wt-space-4) + 1px); }
@@ -437,13 +439,24 @@ section > wt-form-actions.in-place { --wt-form-actions-surface: transparent; }
 .picking :disabled + .tick-box { opacity: var(--wt-opacity-disabled); }
 .picking :focus-visible + .tick-box { outline: var(--wt-focus-ring); outline-offset: var(--wt-focus-offset); }
 .action-window > p, .action-window > [role=status] > p { margin: 0 0 var(--wt-space-3); }
-.backup-list dl, .action-window dl { display: grid; grid-template-columns: 1fr auto; gap: .5rem; align-items: baseline; }
-.backup-list dd, .action-window dd { margin: 0; text-align: end; font-weight: 700; }
-.public-addresses dt { color: var(--wt-color-text-muted); margin-block-start: .75rem; }
-.public-addresses dd { margin-block-end: .25rem; }
-.own-domain { display: block; border-block: 1px solid var(--wt-color-border); margin-block: 1.5rem 1rem; }
-.own-domain::part(header), .own-domain::part(body) { padding-inline: 0; }
-.own-domain wt-button { max-inline-size: 100%; }
+.backup-list dl, .action-window dl:not(.dns-record) { display: grid; grid-template-columns: 1fr auto; gap: .5rem; align-items: baseline; }
+.backup-list dd, .action-window dl:not(.dns-record) dd { margin: 0; text-align: end; font-weight: 700; }
+.public-addresses { display: grid; gap: var(--wt-space-4); grid-template-columns: minmax(0, 1fr); }
+.remote-setup > wt-card { display: block; margin-block-end: var(--wt-space-4); }
+.public-addresses > wt-card > .snapshot-actions:last-child { border-top: 1px solid var(--wt-color-border); margin: 0; padding-block-start: var(--wt-space-3); }
+.public-addresses .restaurant-cards wt-disclosure::part(body) { padding-inline: var(--wt-space-4); }
+.public-addresses .restaurant-cards .venue-fact { padding-block: var(--wt-space-3); }
+.public-addresses .restaurant-cards .venue-fact:first-of-type { border-block-start: 0; }
+.remote-setup > wt-card > section { --wt-form-actions-in-place: true; }
+.remote-setup > wt-card > section > h2 { margin-block-start: 0; }
+.remote-setup > wt-card > section > :last-child { margin-block-end: 0; }
+.public-addresses > wt-card > wt-form-actions.in-place { padding-block-end: var(--wt-space-3); }
+.public-addresses .venue-fact { gap: var(--wt-space-2); }
+.public-addresses .fact-value { display: flex; align-items: center; min-height: var(--wt-tap-min); }
+.address-copy { display: grid; text-align: center; flex: none; max-width: 45%; }
+.remote-setup .snapshot-actions { --wt-form-actions-in-place: true; }
+.remote-setup .snapshot-actions > wt-form-actions { width: auto; max-inline-size: 100%; margin: 0; }
+.remote-setup wt-form-actions[stacked] > wt-button { margin-inline-end: auto; max-inline-size: 100%; }
 
 .venue-step { display: block; margin-block-end: 1.5rem; overflow-wrap: anywhere; }
 

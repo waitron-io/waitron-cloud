@@ -95,7 +95,7 @@ const places: [string, AccountPlace | undefined][] = [
   ['/account/staff-history', {path: '/account/staff-history', page: 'staffHistory', returns: true}],
   [venue, onVenue()],
   [venue + '#public-address', onVenue()],
-  ...['backups', 'remote-access', 'details', 'translation', 'reports', 'requests', 'diagnostics', 'remove']
+  ...['backups', 'remote-access', 'details', 'email', 'translation', 'reports', 'requests', 'diagnostics', 'remove']
     .map((section): [string, AccountPlace | undefined] => [`${venue}/${section}`, onVenue(section)]),
   [venue + '/remote-access#public-address', {...onVenue('remote-access'), focus: 'publicAddress'}],
   [venue + '/remote-access' + blocked, {...onVenue('remote-access'), focus: 'menuNotice'}],
@@ -107,7 +107,7 @@ const places: [string, AccountPlace | undefined][] = [
   [oldRemote + blocked, {...onVenue('remote-access'), focus: 'menuNotice'}],
   ...['', '/account/', '/login', '/signup', '/connect', '/connect-box', '/recover', '/receive-business', '/operator/actions', '/operator/venues',
     '/account/settings/', '/account/settings/alerts', '/account/business', '/account/Venues', '/account/constructor', '//evil.example/account/venues',
-    '/account/venues/', '/account/venues/bad', '/account/venues?next=/account', venue + '/', venue + '/other', venue + '/email', venue + '/backups/', venue + '\n', venue.toUpperCase(),
+    '/account/venues/', '/account/venues/bad', '/account/venues?next=/account', venue + '/', venue + '/other', venue + '/email/extra', venue + '/backups/', venue + '\n', venue.toUpperCase(),
     '/account/remote-access/', oldRemote + '/details', oldRemote + '/remote-access', 'https://evil.example' + venue]
     .map((address): [string, undefined] => [address, undefined]),
 ];

@@ -59,7 +59,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       const clicked = page.waitForResponse('**/api/account/session/activity');
       await page.getByRole('heading', {name: translations[locale].remoteAccess, exact: true}).click();
       await (await clicked).finished();
-      const input = page.locator('.remote-setup wt-input[name=remoteHostname] input');
+      await page.getByRole('button',{name:translations[locale].remoteCustom,exact:true}).click();
+      const input = page.locator('wt-modal.action-window wt-input[name=remoteHostname] input');
       await input.fill('cafe.example');
       await page.clock.fastForward(60_001);
       const before = activity;
@@ -68,15 +69,16 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await activityCalls(), callsBefore, 'synthetic keys cannot start session activity');
       assert.equal(activity, before, 'synthetic keys cannot renew the session');
       await input.press('Enter');
-      await page.getByRole('group', {name: translations[locale].remoteConfirmTitle, exact: true}).waitFor();
+      const preview = page.locator('wt-modal.action-window #domain-back button');
+      await preview.waitFor();
       await t.waitFor(() => assert.equal(activity, before + 1, 'a trusted Enter must reach session activity'), {timeout: 3000})
         .finally(() => t.diagnostic(JSON.stringify({activityBefore: before, activityAfterEnter: activity, dnsReviews: dns.length})));
       assert.deepEqual(dns, [{installationId: id, kind: 'staff', hostname: 'cafe.example'}]);
       assert.deepEqual(apply, [], 'session activity never confirms a hostname change');
-      await input.press('ArrowLeft');
+      await preview.press('ArrowLeft');
       assert.equal(activity, before + 1, 'trusted keys retain the one-minute activity limit');
       await page.clock.fastForward(60_001);
-      await input.press('ArrowRight');
+      await preview.press('ArrowRight');
       await t.waitFor(() => assert.equal(activity, before + 2, 'ordinary trusted keys still reach session activity'), {timeout: 3000});
       assert.equal(dns.length, 1);
       assert.deepEqual(apply, []);

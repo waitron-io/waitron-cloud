@@ -75,7 +75,8 @@ test('no page below a venue starts with an empty strip in its card', async () =>
   const gaps: Record<string, number> = {};
   for (const name of ['backups', 'backups-none', 'remote', 'remote-blocked', 'remote-stopped', 'details', 'translation', 'reports', 'diagnostics', 'remove'] as const) {
     const {page} = await openScene(browser, name);
-    const selector = name === 'reports' ? '.sent-reports wt-card' : '.installation > wt-card';
+    const selector = name.startsWith('remote') ? '.public-addresses > wt-card:first-child'
+      : name === 'reports' ? '.sent-reports wt-card' : '.installation > wt-card';
     gaps[name] = await page.locator(selector).evaluate(card => {
       const words = document.createTreeWalker(card, NodeFilter.SHOW_TEXT), range = document.createRange();
       while (words.nextNode()) {
@@ -163,7 +164,7 @@ for (const locale of ['en', 'es'] as const) test(locale + ': skip navigation and
 
 test('remote addresses have room to tap', async () => {
   const {page} = await openScene(browser, 'remote');
-  const addresses = page.locator('dd a[href^="https://"]');
+  const addresses = page.locator('.remote-setup .fact-value a[href^="https://"]');
   assert.ok(await addresses.count());
   for (const link of await addresses.all()) assert.ok((await link.boundingBox())!.height >= 44);
   await page.close();

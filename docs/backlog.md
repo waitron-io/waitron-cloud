@@ -169,18 +169,43 @@ off for real venues (D779). Check its failure warning there when the service
 becomes available.
 
 **Account portal pages (D814).** The account opens on your venue, or on the list when you have several.
-A venue shows its connection, remote access, live backup and backups in one card, and Backups and
-Remote access have their own addresses. The [venue menu test](../apps/portal/test/venue-menu-browser.test.ts)
+A venue shows its connection, remote access, live backup and backups in one card. Backups,
+Remote access and Venue email have their own addresses. You manage email under **More** → **Venue email**.
+The [address tests](../apps/portal/test/remote-address-browser.test.ts) check that switching to Remote access
+while Cloud checks your email domain leaves your typing alone. The [venue menu test](../apps/portal/test/venue-menu-browser.test.ts)
 checks that you see the section name on the page and in the browser tab while the venue list loads.
 Remove shows the venue name once the list arrives. The [sign-in test](../apps/portal/test/return-after-sign-in-browser.test.ts)
-checks that Backups and Remote access reopen on the same venue after sign-in. Open, from the
+checks that Backups, Remote access and Venue email reopen on the same venue after sign-in.
+
+- You can [copy the record name and target](../apps/portal/test/remote-hostname-enter-browser.test.ts)
+  before you apply a domain change. The [address checks](../apps/portal/test/remote-address-browser.test.ts)
+  cover copying the current link and an older address that Cloud has yet to open.
+  The [status checks](../apps/portal/test/forwarding-causes-browser.test.ts) cover the reason beside
+  **Not working** and when it disappears.
+  If you stopped sharing your menu through Cloud, you can [share it again](../apps/portal/test/guest-menu-browser.test.ts).
+  A [block by Waitron](../apps/portal/test/menu-block-browser.test.ts) still shows the notice without that button.
+  The [guest address checks](../apps/portal/test/remote-real-venue-browser.test.ts) cover
+  returning to the Waitron address before choosing another domain on the guest panel.
+  The [Choose name window](../apps/portal/test/remote-address-browser.test.ts) lets you check the full
+  address and go back to edit it before you commit to a permanent name.
+  On the guest panel, [Use your own domain](../apps/portal/test/remote-real-venue-browser.test.ts)
+  opens a window with the record to add, even when you cannot choose a Waitron name.
+  **Back** keeps the address for editing.
+  **Continue** and **Check and use** wait while Cloud refreshes the venue list.
+  If you can only remove an existing staff domain, **Stop using** names it and asks you to confirm.
+  On test venues where you can change the staff address, you can
+  [open the local network help with Enter and close it with Space](../apps/portal/test/remote-changeable-names-browser.test.ts).
+  For either address, [Stop using](../apps/portal/test/remote-real-venue-browser.test.ts) names
+  the active domain. You can cancel or confirm the return to the Waitron address.
+  Choose Staff or Guests before opening **Use your own domain**. The window warns
+  about the local network only when you change the staff address.
+
+Open, from the
 [design](superpowers/specs/2026-12-28-portal-layout-design.md):
 
 - Cloud still checks the staff address of a venue in Preparation, though nobody there can use it. A failed
   check keeps the venue at **Setting up**, shows under **Venue details** and sends the alert email.
-- Remote access still has its old look. Its new layout, with windows to choose the name and use your
-  own domain, and a page for Venue email come next.
-- After that come the account window with its two tabs, and a Business page in place of Account in the menu.
+- The account window needs its two tabs. The Business page will replace Account in the menu.
 - Reloading the sign-in page, or leaving it for sign-up or a password reset, loses the page you opened
   and ends on the first page. Signing in from another tab leaves the first tab on the sign-in page.
   Back after signing in shows the sign-in page once.
