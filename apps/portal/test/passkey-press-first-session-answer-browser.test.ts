@@ -204,14 +204,15 @@ test('a passkey saved while the page is brought back again is listed', async t =
   const {f, context, page, email, c} = await knownAccount(t);
   assert.equal((await contextSignIn(f, context, email, password)).status(), 200);
   await page.goto(f.origin + '/account/settings');
-  await page.getByText(c.passkeyNone, {exact: true}).waitFor();
+  const section = page.locator('.passkeys'), empty = section.getByText(c.passkeyNone, {exact: true});
+  await empty.waitFor();
   await hearSession(page, () => restore(page));
   await prepareBrowserActionWindow(f, page);
   const saving = '**/passkeys/registration/verify', answerSave = await hold(t, page, saving);
   await Promise.all([page.waitForRequest(saving), press(page, c.passkeyAdd)]);
   await hearSession(page, () => restore(page));
   await answerSave();
-  assert.deepEqual([await page.locator('.passkey-list li').count(), await page.getByText(c.passkeyNone, {exact: true}).count()], [1, 0]);
+  assert.deepEqual([await section.locator('.passkey-list li').count(), await empty.count()], [1, 0]);
 });
 
 test('a first passkey saved on the sign-in page while the page is brought back again is still said to be added', async t => {
