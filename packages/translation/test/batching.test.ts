@@ -88,4 +88,7 @@ test('description-only families stay out of name requests and context counts tow
  const batches=planBatches([extra,...pairs],'es');
  assert.deepEqual(batches[0]?.map(i=>i.ref),['new']);
  assert.deepEqual(planBatches(pairs,'es').map(b=>b.length),[90,2]);
+ const head={...item('head'),missing:[],again:[],descriptionOf:null};
+ const withHead=[head,...pairs.map((row,i)=>i<2?{...row,family:head.ref}:row)];
+ assert.deepEqual(planBatches(withHead,'es').map(b=>b.length),[89,4]);
 });

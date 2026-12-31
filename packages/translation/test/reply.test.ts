@@ -154,7 +154,7 @@ test('description review keeps the draft past 4000 characters',()=>{
  }
 });
 
-test('a saved source needs a suggestion even for a vague staff name',()=>{
+test('a description or repeat needs a suggestion even for a vague staff name',()=>{
  const name={...job.items[1]!,staffName:'SPECIAL 7',missing:[],again:['en'],descriptionOf:null};
  const d={...name,ref:'d',descriptionOf:name.ref,missing:['ca'],again:[]};
  const mixed={...job,items:[name,d]};

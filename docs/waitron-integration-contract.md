@@ -2384,17 +2384,18 @@ with these changes to every item.
   `ref` in this job, with the same kind and family. Send at most one description per name.
   Supply at least one saved description. Each must be nonblank and at most 4,000 UTF-16
   code units. The box leaves longer descriptions out.
-- This replaces the version 1 context rule. A repeat alone may have empty `missing`.
-  A family head must be a name. You may include a name solely to identify a requested description, even for a section.
-  Both target lists are empty for context. Request at least one text per job.
+- In version 2 a context row has both lists empty. It is either a family head as in
+  version 1 or the name a requested description points to, even for a section.
+  A family head must be a name. A row with only `again` requests work even when
+  `missing` is empty. Request at least one text per job.
   One requested row uses one allowance unit regardless of language count. A name and
   its description use two when both are requested. Context uses none. The same count
   applies to progress and `fits`. Both versions use the stored estimate per text.
 
 In version 2 a suggestion can match the saved text. Only names without repeat requests
 can be placeholders. Cloud returns spelling corrections for staff names and for saved
-names outside `again`. The box should show the same staff correction just once if both
-rows return it. A draft over the length limit causes a retry of the whole batch. If
+names outside `again`. The box should show the same staff correction just once if a name
+and its description both return it. A draft over the length limit causes a retry of the whole batch. If
 every attempt fails, even shorter texts in that batch fail. An invalid review edit
 leaves the draft in place.
 

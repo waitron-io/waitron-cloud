@@ -49,7 +49,7 @@ Rules:
 8. When you correct a typo in the internal name (in a dish or a brand), list it under "corrections" with "field" set
    to "internal", so staff can fix the internal name too. List only real spelling fixes, not translations,
    capitalisation or dropped prices.
-9. A placeholder product is one whose internal name does not say what the customer gets, such as a "special" sold
+9. ${v2?'Apply this rule to names only, except those with languages in "again". ':''}A placeholder product is one whose internal name does not say what the customer gets, such as a "special" sold
    at a price (SPECIAL 7, TAPA SPECIAL 3.00). Do not invent a name for it: set "placeholder": true and leave all
    its names empty.
 
