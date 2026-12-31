@@ -13,6 +13,16 @@ function emailFailure(app:PortalApp,field:'replyTo'|'address'){
  return r.venueEmailResult==='failed'?app.copy[field==='replyTo'?'venueEmailFailed':'venueDomainFailed']:'';
 }
 
+function focusAfterSave(app:PortalApp,form:HTMLFormElement,field:'replyTo'|'address'){
+ if(form.isConnected){
+  if(emailFailure(app,field))focusRedLine(form);
+  else if(field==='replyTo'&&document.activeElement===document.body)form.querySelector<HTMLElement>('wt-input')?.focus();
+ }else if(app.place?.section==='email'&&document.activeElement===document.body){
+  if(app.remote.error==='venueEmailConnectedRequired'||app.remote.error==='remotePlanRequired')app.focusHeading();
+  else focusRedLine(app.root);
+ }
+}
+
 function focusPermission(line?:Element){if(line instanceof HTMLElement)queueMicrotask(()=>line.focus());}
 export function venueEmailPage(app:PortalApp,stopped:boolean){
  const c=app.copy,r=app.remote,v=r.view;
@@ -41,8 +51,7 @@ function venueEmailScreen(app:PortalApp,settings:VenueEmailSettings,disabled:boo
  const defaultReply=!settings.replyTo&&!!settings.domain?.address;
  const persist=async(form:HTMLFormElement,replyTo:string,field:'replyTo'|'reset'='replyTo')=>{
   await app.remote.saveVenueEmail(replyTo,field);
-  if(emailFailure(app,'replyTo'))focusRedLine(form);
-  else if(form.isConnected&&document.activeElement===document.body)form.querySelector<HTMLElement>('wt-input')?.focus();
+  focusAfterSave(app,form,'replyTo');
  };
  const save=(event:SubmitEvent)=>{
   event.preventDefault();
@@ -87,7 +96,7 @@ function domainForm(app:PortalApp,verified:boolean,disabled:boolean){
   event.preventDefault();
   const form=event.currentTarget as HTMLFormElement;
   await r.saveVenueEmail(r.venueDomainDraft,'address');
-  if(emailFailure(app,'address'))focusRedLine(form);
+  focusAfterSave(app,form,'address');
  }}>
   <h3 id="venue-email-domain">${c.venueDomain}</h3>
   ${verified?nothing:html`<p class="help">${c.venueDomainHelp}</p>`}

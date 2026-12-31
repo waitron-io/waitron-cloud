@@ -9,7 +9,7 @@ const remote='/account/venues/'+venueId+'/remote-access';
 const emailPage='/account/venues/'+venueId+'/email';
 const c=translations.en;
 
-for(const entry of ['email permission','ineligible during claim','late verification','domain conflict','limited check','limited choice','slow mail','passkey','no passkey support','co-owner','cursor','invalid name','taken name','change action','open','blocked','domain','domain pending','domain without choice','signed in','login','login after the logo','ordinary link','non-owner','check and cancel','verify','leave','email only','lost','taken','unsaved']){
+for(const entry of ['expired save','plan ended','email permission','ineligible during claim','late verification','domain conflict','limited check','limited choice','slow mail','passkey','no passkey support','co-owner','cursor','invalid name','taken name','change action','open','blocked','domain','domain pending','domain without choice','signed in','login','login after the logo','ordinary link','non-owner','check and cancel','verify','leave','email only','lost','taken','unsaved']){
   test('Public address from the box: '+entry,async t=>{
     const browser=await chromium.launch({headless:true});
     t.after(()=>browser.close());
@@ -25,7 +25,7 @@ for(const entry of ['email permission','ineligible during claim','late verificat
     const own='a'.repeat(49)+'.example';
     const details=domain||entry==='open'||entry==='blocked';
     const applies:unknown[]=[];
-    const withReply=entry==='email permission'||entry.startsWith('limited')||entry==='late verification';
+    const withReply=entry==='expired save'||entry==='plan ended'||entry==='email permission'||entry.startsWith('limited')||entry==='late verification';
     const check=withReply||['slow mail','change action','co-owner','cursor','invalid name','taken name'].includes(entry)||details||save||entry==='check and cancel';
     const claims:unknown[]=[];
     let fresh=!passkey&&entry!=='change action'&&entry!=='leave'&&entry!=='verify'&&entry!=='email only';
@@ -156,6 +156,17 @@ for(const entry of ['email permission','ineligible during claim','late verificat
     const field=page.getByRole('textbox',{name:'Name for your address'});
     assert.equal(await field.count(),0);
     assert.equal(await opener.count(),check&&(!details||entry==='domain without choice')?1:0);
+    if(entry==='expired save'||entry==='plan ended'){
+      await navigate(emailPage);
+      const expired=entry==='expired save';
+      await page.route('**/venue-email/'+(expired?'save':'save-domain'),route=>route.fulfill({
+        status:expired?401:403,json:{error:expired?'unauthorized':'venue_email_connected_required'}}));
+      const input=expired?reply:page.locator('#venue-email-from input');
+      await input.fill('office@example.test');await input.press('Enter');
+      await page.getByText(expired?c.pairSession:c.venueEmailConnectedRequired,{exact:true}).waitFor();
+      assert.ok(await (expired?page.getByRole('alert'):page.locator('h1')).evaluate(el=>el.matches(':focus')));
+      return;
+    }
     if(entry==='email permission'){
       await navigate(emailPage);
       await reply.fill('draft@example.test');

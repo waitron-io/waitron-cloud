@@ -252,6 +252,11 @@ test('a change that somebody else made meanwhile is followed too, with the keybo
   await panel.getByText('Setting up',{exact:true}).waitFor();
   assert.deepEqual(await words(),['Setting up']);
   assert.ok(await focused(refusal));
+  const dialog=page.locator('wt-modal.action-window');
+  await dialog.locator('wt-input[name=remoteHostname] input').fill(own);
+  await dialog.getByRole('button',{name:c.remoteReview,exact:true}).click();
+  await dialog.getByText('CNAME',{exact:true}).waitFor();
+  assert.equal(await dialog.getByRole('alert').count(),0);
  }finally{await browser.close();}
 });
 
