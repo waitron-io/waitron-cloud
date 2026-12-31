@@ -1,7 +1,6 @@
 import {createHash, randomUUID} from 'node:crypto';
 import type {Pool, PoolClient} from 'pg';
 import {IdentityError, organisationScopeSql, resolveSession} from '@waitron-cloud/identity';
-import {OwnerTransferError} from './owner-transfer.ts';
 import {RegistrationError} from './index.ts';
 import {requireSignupCountry} from './signup.ts';
 import {transaction} from './transaction.ts';
@@ -126,11 +125,6 @@ export class AccountBusinessStore {
           throw new RegistrationError('business_match_ambiguous');
         }
         return;
-      }
-      // Transfer creation takes the same organisation lock. Acceptance moves every business in the set.
-      if ((await client.query(`SELECT 1 FROM owner_transfers WHERE organisation_id=$1
-        AND state='pending' AND expires_at>clock_timestamp()`, [organisationId])).rowCount) {
-        throw new OwnerTransferError('transfer_pending');
       }
       await client.query('UPDATE organisations SET name=$2 WHERE id=$1 AND name IS NULL', [organisationId, name]);
       const blank = await lockBlankBusiness(client, accountId, organisationId, country);

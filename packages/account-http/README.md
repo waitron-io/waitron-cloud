@@ -158,8 +158,7 @@ portal Origin and CSRF header. Both successful responses return
 | POST `/businesses` | `{"legalName":"Café Sol SL","taxNumber":"ES-0123","countryCode":"ES","organisationId":"<optional uuid>"}` | 200 with the saved list. Supply the group ID if several can register businesses. The portal sends the first eligible ID. |
 
 An exact retry keeps the business in its original group even if the portal
-now sends a different eligible ID. A new registration in a group with a live
-offer returns 409 with `transfer_pending`.
+now sends a different eligible ID.
 
 Handover uses the current session and the shared ten-minute proof window. All
 three writes require the exact portal Origin and CSRF header. Acceptance also
@@ -168,7 +167,7 @@ accepting; creating an offer grants the recipient no business access.
 
 | Request | JSON body | Successful response |
 | --- | --- | --- |
-| GET `/owner-transfers` | No body; session cookie | 200 with your owned `organisations` and participating `offers`. Live offers include `businessNames`. |
+| GET `/owner-transfers` | No body; session cookie | 200 with your owned `organisations` and participating `offers`. Each offer includes its invitation date (`createdAt`). Live offers include `businessNames`, with an empty string for each unnamed business. |
 | POST `/owner-transfers/create` | `{"organisationId":"<uuid>","email":"recipient@example.test","locale":"en"}` | 202 `{"status":"accepted"}` for every eligible-format address |
 | POST `/owner-transfers/accept` | `{"id":"<offer uuid>"}` | 200 with the offer state; acceptance replaces the owner atomically |
 | POST `/owner-transfers/cancel` | `{"id":"<offer uuid>"}` | 200 with the offer state; either participant may cancel |

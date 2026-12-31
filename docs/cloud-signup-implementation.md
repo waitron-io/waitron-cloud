@@ -75,9 +75,9 @@ and tax ID. The form shows the country this Cloud serves.
 
 If you’ve received businesses through a transfer, you may own several sets of
 businesses that transfer together. Cloud adds a new business to the first set
-where you can register one. If you’ve offered that set to someone else,
-**Add business** waits until the transfer ends. You can withdraw the offer
-with **Cancel transfer**.
+where you can register one. Under **Transfer ownership**, you see the
+names together. If you have more than one set, **Businesses to transfer**
+shows your choices.
 
 Retrying the same details keeps one business. Cloud refuses conflicting details
 for an existing tax ID. If your account has just one business with no venues
@@ -86,10 +86,10 @@ and no tax ID, enter its existing legal name and its tax ID to fill the gap.
 ## Hand over an existing business
 
 When someone else takes over your business, open **Account → Transfer ownership**.
-Under **Businesses to transfer**, choose the businesses you want to hand over. Enter the recipient’s
-email and press **Send transfer**.
+If you own several sets, choose one under **Businesses to transfer**.
+Enter the recipient’s email and press **Send transfer**.
 Check the address, businesses and venues in the window. The transfer includes
-every business listed together in that option. Press **Send transfer** to confirm.
+every business listed in the window. Press **Send transfer** to confirm.
 If Cloud asks you to verify your identity, the offer goes out when you finish
 that check.
 
@@ -97,6 +97,7 @@ The recipient has 24 hours to **Accept** or **Refuse**. You can withdraw a
 pending offer with **Cancel transfer**. Each choice asks for confirmation.
 The invitation email lists the businesses in the offer.
 It does not tell you whether that address has an account.
+For past offers, you see the other person’s email address and the invitation date.
 
 To accept, the recipient signs in and reviews the offer on the first page or on **Account**.
 They need a passkey or an authenticator app. Activating an app ends their

@@ -1,3 +1,4 @@
+import {businessLabels} from './business-labels.ts';
 import {bodyRefusal} from './body-refusal.ts';
 import {accountRequest,type ApiResult} from './api.ts';
 import type {Copy} from './locale.ts';
@@ -27,8 +28,10 @@ export class InstallationController {
    names.set(i.legalBusinessId,i.overview?.businessName??i.legalBusinessId);
    groups.set(i.organisationId,names);
   }
-  return [...groups].map(([id,names])=>({id,name:[...names.values()].sort().join(', ')}))
+  const choices = [...groups].map(([id,names])=>({id,name:[...names.values()].sort().join(', ')}))
    .sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
+  const labels = businessLabels(choices.map(o=>o.name));
+  return choices.map(({id},i)=>({id,name:labels[i]!}));
  }
  get visible(){return this.#offered.filter(i=>i.organisationId===this.selectedOrganisation).sort((a,b)=>(a.overview?.businessName??a.legalBusinessId).localeCompare(b.overview?.businessName??b.legalBusinessId)||a.venueId.localeCompare(b.venueId));}
  selectOrganisation(id:string){if(this.pending||!this.organisations.some(o=>o.id===id))return;this.selectedOrganisation=id;if(!this.#recovery)this.#recoveryOrganisation=undefined;this.confirming=undefined;this.#changed();}

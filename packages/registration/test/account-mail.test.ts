@@ -249,6 +249,8 @@ test('handover invitations link to the public explanation in both languages',()=
     ? 'Sign in or create an account with the invited email, then accept the handover in Account.'
     : 'Inicia sesión o crea una cuenta con el correo de la invitación y acepta el traspaso en Cuenta.'));
   assert.ok(mail.text.includes(locale==='en'?'Ana SL and Sol SL':'Ana SL y Sol SL'));
+  const unnamed=accountMail(new URL('https://cloud.example.test'),'owner_transfer',{...message,businessNames:['Ana SL','']});
+  assert.ok(unnamed.text.includes(locale==='en'?'Ana SL and Unnamed business':'Ana SL y Negocio sin nombre'));
   assert.equal(mail.text.includes(message.offerId),false);
   assert.equal(mail.text.includes(message.email),false,'invitation reveals no recipient address');
  }

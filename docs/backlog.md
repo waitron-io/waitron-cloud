@@ -148,7 +148,7 @@ checks that you see each business’s legal name, tax ID and country and keep yo
 if registration fails. The [keyboard checks](../apps/portal/test/venue-fit-browser.test.ts)
 cover skipping the menu and adding a business to the first eligible group with Enter.
 The [Account API checks](../packages/account-http/test/account-businesses.test.ts)
-cover exact retries across groups and refusal of new registrations during an offer.
+cover exact retries across groups and registration during an offer.
 The [handover checks](../apps/portal/test/owner-transfer-browser.test.ts) cover naming
 the businesses that transfer together. The local [Activity history test](../apps/portal/test/staff-history-browser.test.ts)
 checks the venue or business name and who acted in each entry. The local

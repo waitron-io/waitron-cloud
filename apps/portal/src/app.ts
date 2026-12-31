@@ -1705,7 +1705,7 @@ export class PortalApp {
   }
   askTransferDecision(opener:HTMLElement,offer:OwnerTransfer,action:'accept'|'cancel'){
     const accept=action==='accept',refuse=!accept&&offer.incoming;
-    const businesses=offeredNames(offer,this.locale);
+    const businesses=offeredNames(offer,this.locale,this.copy.unnamedBusiness);
     void openAction(this,{name:accept?'transfer-accept':refuse?'transfer-refuse':'transfer-cancel',
       ask:true,opener,proof:accept?'enrolled':'any',danger:!accept,
       verifyHeading:()=>accept?this.copy.verifyAcceptTransfer:refuse?this.copy.verifyRefuseTransfer:this.copy.verifyCancelTransfer,

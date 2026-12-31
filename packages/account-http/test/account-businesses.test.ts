@@ -70,7 +70,7 @@ test('Every business reply names the country this Cloud serves, on reads and wri
   }
 });
 
-test('An offer freezes new registrations until cancellation but permits exact retries', async () => {
+test('A pending transfer allows new registrations and exact retries', async () => {
   const owner = await account(), request = requests(owner);
   const transfers = new OwnerTransferStore(db.pool, db.outbox);
   await prepareConnectionProof(db.pool, owner.accountId, owner.token);
@@ -79,12 +79,8 @@ test('An offer freezes new registrations until cancellation but permits exact re
   const offer = await transfers.create(owner.token, owner.csrfToken, owner.organisationId, 'buyer@example.test');
   assert.equal((await request('/businesses', input)).status, 200);
   const addition = {...input, legalName: 'New SL', taxNumber: 'ES-4567'};
-  const refused = await request('/businesses', addition);
-  assert.equal(refused.status, 409);
-  assert.deepEqual(await refused.json(), {error: 'transfer_pending'});
-  assert.deepEqual((await transfers.list(owner.token))[0]?.businessNames, ['Original SL', 'Second SL']);
-  await transfers.decide(owner.token, owner.csrfToken, offer.id, 'cancel');
   assert.equal((await request('/businesses', addition)).status, 200);
+  assert.equal((await transfers.decide(owner.token, owner.csrfToken, offer.id, 'cancel')).state, 'cancelled');
 });
 
 test('An exact retry keeps the original group and a different name still conflicts', async () => {

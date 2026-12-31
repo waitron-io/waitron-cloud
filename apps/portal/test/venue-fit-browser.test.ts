@@ -149,8 +149,11 @@ for (const locale of ['en', 'es'] as const) test(locale + ': skip navigation and
     return {backgroundColor, borderRadius, boxShadow};
   };
   const field = await transfers.locator('wt-input .field').first().evaluate(finish);
-  for (const select of ['#alert-language', 'select[name=ownerTransferOrganisation]'])
-    assert.deepEqual(await page.locator(select).evaluate(finish), field, select);
+  const language=page.locator('#alert-language');
+  assert.deepEqual(await language.evaluate(finish), field);
+  await page.emulateMedia({forcedColors:'active'});
+  assert.equal(await language.evaluate(el=>getComputedStyle(el).borderTopStyle),'solid');
+  assert.equal(await transfers.locator('select').count(),0);
   const refresh = transfers.getByRole('button', {name: c.transferRefresh});
   const right = (e: Element) => Math.round(e.getBoundingClientRect().right);
   assert.equal(await refresh.evaluate(right), await transfers.evaluate(right));

@@ -95,7 +95,7 @@ test('Account owners can register a business without a shared name', async t => 
             assert.equal(await panel.getByLabel(c.tax + '*', {exact: true}).inputValue(), '');
             await registration.screenshot({path: new URL('../dist/registration-added.png', import.meta.url).pathname});
             assert.equal(writes, 3);
-            await page.locator('#owner-transfer-section option').filter({hasText: 'First SL, Second SL, and Third SL'}).waitFor({state: 'attached'});
+            await page.locator('#owner-transfer-section').getByText(/they take over First SL, Second SL, and Third SL/).waitFor();
             assert.equal(await registration.locator('input[name="organisationId"]').inputValue(), owner.organisationId);
           }
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
