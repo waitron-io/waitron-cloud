@@ -85,7 +85,7 @@ export function transferBusiness(app:PortalApp,id:string,choice?:string){
   <wt-modal class="action-window" size="compact" open .heading=${heading} @wt-close=${close}>
    ${recipient(app)}
    <wt-form-actions slot="footer">
-    <wt-button slot="cancel" @click=${close}>${c.close}</wt-button>
+    <wt-button slot="cancel" @click=${close}>${c.billingBackupCancel}</wt-button>
     <wt-button id="owner-transfer-create" variant="primary" .disabled=${busy}
      @click=${()=>app.askTransfer(app.root.querySelector<HTMLElement>('#transfer-business')!,choice)}>${c.continue}</wt-button>
    </wt-form-actions>

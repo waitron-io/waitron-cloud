@@ -198,8 +198,9 @@ test('Add business discards cancelled edits and shows the saved business after E
   await page.getByRole('dialog', {name: 'Add business'}).waitFor();
   const dialog = page.locator('.action-window');
   const name = dialog.getByRole('textbox', {name: 'Legal business name'});
+  await dialog.locator('#business-name input:focus').waitFor();
   await name.fill('Discard me');
-  await dialog.getByRole('button', {name: 'Close', exact: true}).click();
+  await dialog.getByRole('button', {name: 'Cancel', exact: true}).click();
   await dialog.waitFor({state: 'hidden'});
   assert.deepEqual(writes, []);
   await open.click();
@@ -243,6 +244,7 @@ test('Business transfers only the selected group and Enter cannot send it', asyn
   await address.fill('invalid');
   await page.getByRole('button', {name: 'Continue', exact: true}).click();
   await page.locator('wt-input[name=ownerTransferEmail] input:focus').waitFor();
+  await page.locator('.action-window').getByRole('button', {name: 'Cancel', exact: true}).waitFor();
   await address.fill('discard@example.test');
   await page.keyboard.press('Escape');
   await page.locator('#transfer-business:focus').waitFor();

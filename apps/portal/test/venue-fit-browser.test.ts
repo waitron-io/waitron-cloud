@@ -189,7 +189,7 @@ test('Enter registers in the chosen group when several qualify', async () => {
   const panel = page.locator('#account-businesses');
   await panel.getByRole('button', {name: c.businessRegister}).click();
   const add = panel.getByRole('form', {name: c.businessRegister});
-  await add.waitFor();
+  await add.locator('select:focus').waitFor();
   assert.equal(await panel.locator('form').count(), 1);
   const choice = add.getByRole('combobox');
   assert.deepEqual(await choice.locator('option:not([disabled])').allTextContents(),
@@ -205,7 +205,10 @@ test('Enter registers in the chosen group when several qualify', async () => {
   await tax.fill('ES-9999');
   await tax.press('Enter');
   assert.ok(await choice.evaluate(el => el.matches(':focus:invalid')));
+  assert.equal(await choice.getAttribute('aria-invalid'), 'true');
+  assert.deepEqual(writes, []);
   await choice.selectOption(organisations[1]!.id);
+  assert.equal(await choice.getAttribute('aria-invalid'), 'false');
   await tax.press('Enter');
   await panel.getByRole('status').waitFor();
   assert.equal(await add.count(), 0);

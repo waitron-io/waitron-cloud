@@ -8,6 +8,12 @@ import {businessLabels} from './business-labels.ts';
 import {focusControl, focusRedLine} from './page-parts.ts';
 import type {PortalApp} from './app.ts';
 
+async function focusRegistration(form?: Element) {
+  if (!(form instanceof HTMLElement)) return;
+  await form.querySelector('wt-modal')?.updateComplete;
+  await focusControl(form, 'select, #business-name');
+}
+
 export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.DisplayNames) {
   const c = app.copy, controller = app.businesses;
   const data = controller.data, busy = controller.pending || !!controller.waiting;
@@ -32,12 +38,14 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
   const update = (form: HTMLFormElement, pressed = false) => {
     const fields = [...form.querySelectorAll<WtInput>('wt-input')];
     const empty = fields.filter(field => !field.value.trim());
-    if (pressed && empty.length) form.dataset.attempted = 'true';
-    const blocked = !!form.dataset.attempted && !!empty.length;
+    const group = form.querySelector('select');
+    if (pressed) form.dataset.attempted = 'true';
+    const blocked = !!form.dataset.attempted && (!!empty.length || group?.value === '');
+    if (group) group.ariaInvalid = String(blocked && !group.value);
     for (const field of fields) field.invalid = blocked && empty.includes(field);
     const button = form.querySelector('wt-button')!;
     button.disabled = busy || blocked;
-    if (pressed) empty[0]?.focus();
+    if (pressed && blocked) (empty[0] ?? group)?.focus();
     return button;
   };
   const sync = (button?: Element) => {
@@ -82,8 +90,12 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
     close();
   };
 
-  const registration = () => html`<form class="business-choice" aria-label=${c.businessRegister} @wt-change=${edit} @keydown=${enter} @submit=${submit}>
-      ${groups.length > 1 ? html`<label class="business-choice">${c.businessJoin}
+  const registration = () => html`<form ${ref(focusRegistration)} novalidate aria-label=${c.businessRegister}
+      @wt-change=${edit} @change=${edit} @keydown=${enter} @submit=${submit}>
+    <wt-modal class="action-window" size="compact" open .heading=${c.businessRegister}
+      .dismissible=${!controller.pending} @wt-close=${close}>
+      <div class="business-choice">
+      ${groups.length > 1 ? html`<label class="business-choice"><span>${c.businessJoin}<span class="star">*</span></span>
         <select name="organisationId" required ?disabled=${busy}>
           <option value="" disabled selected>${c.businessChoose}</option>
           ${groups.map((group, i) => html`<option value=${group.id}>${labels[i]}</option>`)}
@@ -95,11 +107,12 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
         required .disabled=${busy}></wt-input>
       <dl class="details">${detailRow(c.businessCountry, countryNames.of(data!.countryCode))}</dl>
       <input type="hidden" name="countryCode" value=${data!.countryCode}>
-      <wt-form-actions class="in-place" .error=${error}>
+      </div>
+      <div slot="footer" class="remote-actions"><wt-form-actions .error=${error}>
         <wt-button variant="primary" ${ref(sync)} @click=${save}>${c.businessRegister}</wt-button>
-        <wt-button slot="cancel" .disabled=${controller.pending} @click=${close}>${c.close}</wt-button>
-      </wt-form-actions>
-    </form>`;
+        <wt-button slot="cancel" .disabled=${controller.pending} @click=${close}>${c.billingBackupCancel}</wt-button>
+      </wt-form-actions></div>
+    </wt-modal></form>`;
 
   return html`<section id="account-businesses" aria-labelledby="businesses-heading">
     <h2 id="businesses-heading">${c.businessesTitle}</h2>
@@ -120,9 +133,6 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
         app.draw();
       }}>${c.businessRegister}</wt-button>
       ${controller.added ? html`<p role="status">${c.businessAdded}</p>` : nothing}
-      ${app.addingBusiness ? html`<wt-modal class="action-window" size="compact" open .heading=${c.businessRegister}
-        .dismissible=${!controller.pending} @wt-close=${close}>
-        ${registration()}
-      </wt-modal>` : nothing}` : nothing}
+      ${app.addingBusiness ? registration() : nothing}` : nothing}
   </section>`;
 }

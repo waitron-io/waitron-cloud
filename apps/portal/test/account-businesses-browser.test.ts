@@ -83,7 +83,7 @@ test('Account owners can register a business without a shared name', async t => 
             const box = line.getBoundingClientRect();
             return line.matches(':focus') && box.top >= 0 && box.bottom <= innerHeight;
           }), 'a refused registration holds keyboard focus inside the visible page');
-          await registration.screenshot({path: new URL(`../dist/registration-refused-${locale}-${colorScheme}-${width}.png`, import.meta.url).pathname});
+          await panel.getByRole('dialog').screenshot({path: new URL(`../dist/registration-refused-${locale}-${colorScheme}-${width}.png`, import.meta.url).pathname});
           if (locale === 'en' && colorScheme === 'light' && width === 390) {
             await panel.getByLabel(c.tax + '*', {exact: true}).fill('ES-0123');
             await add.click();
@@ -96,7 +96,7 @@ test('Account owners can register a business without a shared name', async t => 
             await open.click();
             assert.equal(await panel.getByLabel(c.name + '*', {exact: true}).inputValue(), '');
             assert.equal(await panel.getByLabel(c.tax + '*', {exact: true}).inputValue(), '');
-            await registration.screenshot({path: new URL('../dist/registration-added.png', import.meta.url).pathname});
+            await panel.getByRole('dialog').screenshot({path: new URL('../dist/registration-added.png', import.meta.url).pathname});
             assert.equal(writes, 3);
             assert.equal(await registration.locator('input[name="organisationId"]').inputValue(), owner.organisationId);
             await page.keyboard.press('Escape');
