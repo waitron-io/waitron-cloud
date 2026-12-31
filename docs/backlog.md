@@ -313,6 +313,8 @@ order. Remote access matters most because Waitron's customer-facing features wai
    The [Billing page](superpowers/plans/2026-12-30-d825-billing.md) stays limited to listed
    test accounts. The API supplies the last free day after a trial ends
    (`packages/account-http/test/billing-account.test.ts`, expired trials).
+   The [method route tests](../packages/account-http/test/billing-method-routes.test.ts)
+   cover a direct debit confirmed after signing back in and refusal for a replacement owner.
    Before live charging, implement [scheduled deletion](backlog/data-protection.md)
    and check that a returning venue can start again after deletion.
    When plans take effect, the customer gateway must use one shared check to require an active trial or paid plan for guest menus, online ordering and booking.

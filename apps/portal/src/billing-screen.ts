@@ -193,7 +193,7 @@ function methodCard(app:PortalApp,disabled:boolean){
   ${b.methodCheckout&&b.checkedCard&&b.methodState==='pending'&&!error?html`<p role="status" class="billing-pending"><dashboard-status-dot tone="warning"></dashboard-status-dot>
    <span>${c.billingPendingCard}</span></p>`:nothing}
   ${b.pendingDebit&&!unchecked?html`<p role="status" class="billing-pending"><dashboard-status-dot tone="warning"></dashboard-status-dot>
-   <span>${c.billingPendingDebit} ${!step&&methods.selected?card?c.billingKeepsCard:c.billingKeepsDebit:''}</span></p>`:nothing}
+   <span>${c.billingPendingDebit} ${step?c.billingDebitReturn:methods.selected?card?c.billingKeepsCard:c.billingKeepsDebit:''}</span></p>`:nothing}
   ${b.methodCheckout?html`<p>${c.billingMethodCardConsent}</p>
    <billing-card .checkoutId=${b.methodCheckout} .locale=${app.locale}
     @widget-ready=${()=>{b.cardReady=true;app.draw();}}

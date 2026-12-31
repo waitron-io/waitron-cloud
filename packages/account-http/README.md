@@ -1158,15 +1158,15 @@ Use the route tests below to check the server with local provider substitutes.
 A pending or failed setup keeps your previous method selected. If a reply is lost,
 check the saved method before starting again.
 
-Your saved setup retains the session that authorised it. A provider wait or return
-after the ten-minute window does not require another proof. During accepted work,
-browser idle expiry does not cancel that authority. A new browser request still
-needs a currently signed-in session; sign-out, absolute expiry,
-changed credentials or security, removed enrollment and lost ownership still
-refuse it. An unfinished setup without its saved session needs a new start.
-A completed result stays readable
-by the current owner without re-authorising the old setup. These
-checks use the same shared helper as box connection and remote setup.
+You can sign out while the bank confirms a direct debit. Sign back in as the
+owner who started it, for the same business. A replacement owner cannot finish
+your setup. Each request needs a current sign-in.
+
+For a card, signing out or reaching the original session’s expiry also stops
+confirmation. For both methods, the ten-minute proof window and browser idle
+timeout can pass during accepted work. If your credentials or security change,
+you remove enrollment or Cloud has deleted the original session record, you
+need to start setup again. Reading a completed result skips the original session check.
 
 POST `/api/account/billing/method/verify` with only the venue ID. The server reads
 the saved setup rather than accepting a customer, token or checkout reference from

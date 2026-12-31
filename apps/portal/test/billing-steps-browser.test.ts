@@ -616,7 +616,7 @@ for(const interrupted of [true,false])test(interrupted?'retry a debit check with
   await button('Try again').click();
  }
  await button('Check again').waitFor();
- assert.equal(await page.locator('.billing-pending').innerText(),'Your direct debit is not confirmed yet.');
+ assert.equal(await page.locator('.billing-pending').innerText(),'Your direct debit is not confirmed yet. You can close this page and come back later.');
  assert.equal(server.verifies,1);
  server.state='verified';
  await page.reload();
