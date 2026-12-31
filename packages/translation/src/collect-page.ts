@@ -1,3 +1,4 @@
+import {hasTargets,type Targets} from './job-body.ts';
 import {TranslationError} from './errors.ts';
 export type {ItemResult} from './job-store.ts';
 import type {ItemResult} from './job-store.ts';
@@ -7,9 +8,9 @@ export function validateCollectLimit(byteLimit:number){
 }
 export type BatchResults=Record<string,{results:ItemResult[];failed:string[];stoppedByCap?:true}>;
 export interface CollectPage {version:1;jobId:string;state:'done'|'partly_done';results:ItemResult[];failed:string[];nextCursor:number|null}
-export function collectPage(jobId:string,state:CollectPage['state'],items:readonly {ref:string;missing:readonly string[]}[],batches:BatchResults,cursor:unknown=0,byteLimit:number=maxCollectBytes):CollectPage{
+export function collectPage(jobId:string,state:CollectPage['state'],items:readonly (Targets&{ref:string})[],batches:BatchResults,cursor:unknown=0,byteLimit:number=maxCollectBytes):CollectPage{
  validateCollectLimit(byteLimit);
- const refs=items.filter(item=>item.missing.length>0).map(item=>item.ref);
+ const refs=items.filter(hasTargets).map(item=>item.ref);
  if(!Number.isSafeInteger(cursor)||Number(cursor)<0||Number(cursor)>=refs.length)throw new TranslationError('invalid_request');
  const outcomes=new Map<string,ItemResult|null>(),expected=new Set(refs);
  const add=(ref:string,result:ItemResult|null)=>{

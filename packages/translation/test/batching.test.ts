@@ -65,3 +65,30 @@ test('batching accepts no items and preserves the supplied item objects and inpu
  assert.notEqual(batches[0],items);assert.equal(batches[0]![0],items[0]);assert.equal(batches[0]![1],items[1]);
  assert.deepEqual(items.map(i=>i.ref),['a','b']);
 });
+
+test('names stay together and descriptions carry their context once per batch',()=>{
+ const head={...item('h'),again:['en'],existing:{en:'Head'},descriptionOf:null};
+ const names=[head,...Array.from({length:92},(_,i)=>({...item(String(i),'h'),again:[],descriptionOf:null}))];
+ const descriptions=names.slice(1,5).map((name,i)=>({...name,ref:'d'+i,descriptionOf:name.ref,
+  existing:{en:'short',fr:'short',es:'x'.repeat(4000)},missing:['ca'],again:i===3?['en','es','fr']:['es']}));
+ const batches=planBatches([...names,...descriptions],'es');
+ assert.deepEqual(batches[0],names);
+ assert.deepEqual(batches.slice(1).map(b=>b.filter(i=>i.descriptionOf).map(i=>i.ref)),[['d0'],['d1'],['d2'],['d3']]);
+ for(const [index,batch] of batches.slice(1).entries()){
+  assert.deepEqual(batch.filter(i=>!i.descriptionOf).map(i=>[i.ref,i.missing,i.again]),[['h',[],[]],[String(index),[],[]]]);
+ }
+});
+
+test('description-only families stay out of name requests and context counts towards 90 rows',()=>{
+ const pairs=Array.from({length:46},(_,i)=>{
+  const name={...item('n'+i),missing:[],again:[],descriptionOf:null};
+  return [name,{...name,ref:'d'+i,descriptionOf:name.ref,existing:{es:'Soup'},missing:['en']}];
+ }).flat();
+ const extra={...item('new'),again:[],descriptionOf:null};
+ const batches=planBatches([extra,...pairs],'es');
+ assert.deepEqual(batches[0]?.map(i=>i.ref),['new']);
+ assert.deepEqual(planBatches(pairs,'es').map(b=>b.length),[90,2]);
+ const head={...item('head'),missing:[],again:[],descriptionOf:null};
+ const withHead=[head,...pairs.map((row,i)=>i<2?{...row,family:head.ref}:row)];
+ assert.deepEqual(planBatches(withHead,'es').map(b=>b.length),[89,4]);
+});

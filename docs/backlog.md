@@ -415,6 +415,10 @@ final-write handover and automatic appliance setup remain open; see the
 
 ## Translate all: approved design, implementation still open
 
+Before using [version 2 jobs](waitron-integration-contract.md#translate-all-version-1),
+update consent for descriptions and single items, connect Waitron and run the owner's
+quality and cost trial for descriptions, repeats and main-language improvements.
+
 Keep translation off until the remaining Cloud, joint Waitron and release checks,
 owner-only quality trials after 2026-11-02, and commercial and production decisions
 are complete; preserve the approved cap, admission, consent and paging rules in the

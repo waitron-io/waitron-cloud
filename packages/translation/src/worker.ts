@@ -5,13 +5,13 @@ import {readVenuePermissions,recordAllowanceAttempt,recordUsageEvent,requireTest
 import {translateBatch,type BatchHooks} from './batch-runner.ts';
 import {hasConsent} from './consent.ts';
 import {planBatches} from './batching.ts';
-import {parseJob,type JobItem} from './job-body.ts';
+import {hasTargets,parseJob,type JobItem} from './job-body.ts';
 import {monthSpend,spendingPolicy,type ItemResult,type JobRow} from './job-store.ts';
 import type {ModelClient} from './openai-client.ts';
 interface StoredBatch {results:ItemResult[];failed:string[];stoppedByCap?:true}
 type StoredBatches=Record<string,StoredBatch>;
 interface TestBoxScope {installationId:string;venueId:string}
-const failedRefs=(batch:readonly JobItem[])=>batch.filter(item=>item.missing.length>0).map(item=>item.ref);
+const failedRefs=(batch:readonly JobItem[])=>batch.filter(hasTargets).map(item=>item.ref);
 async function defaultWait(ms:number,signal:AbortSignal){try{await delay(ms,undefined,{signal});}catch{/* an abort ends the wait early */}}
 async function recordJobUsage(client:PoolClient,job:JobRow&{finished_at:Date},organisationId:string){
  const occurredAt=job.finished_at.toISOString();
@@ -49,7 +49,7 @@ export class TranslationWorker {
    }
    const stored=(await this.#pool.query<{body:string;batch_results:StoredBatches}>('SELECT body,batch_results FROM translation_job_bodies WHERE job_id=$1',[job.id])).rows[0];
    if(!stored)return true;
-   const parsed=parseJob(stored.body),batches=planBatches(parsed.items);
+   const parsed=parseJob(stored.body),batches=planBatches(parsed.items,parsed.languages.default);
    const pending=batches.map((batch,index)=>({batch,index})).filter(({index})=>!(String(index) in stored.batch_results));
    if(local.signal.aborted)return true;
    if(job.lease_count>this.#maxLeases){

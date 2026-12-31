@@ -66,3 +66,32 @@ test('country, default-first language order and house style are represented with
  assert.deepEqual(style,[{kind:'product',internal:'CARAJILLO',names:{ca:'Cigaló',es:'Carajillo'}}]);
  assert.deepEqual(job.items[1]!.existing,{en:'Double'});
 });
+
+test('both v2 passes see the source, requested languages and the name behind a description',()=>{
+ const name={...job.items[0]!,missing:[],again:[],descriptionOf:null};
+ const description={...name,ref:'d',descriptionOf:name.ref,existing:{ca:'Original',es:'Saved'},missing:['en'],again:['ca']};
+ const mixed={...job,items:[name,description]};
+ for(const instructions of [firstPassInstructions(mixed),reviewInstructions(mixed)]){
+  assert.match(instructions,/allergens/);
+  assert.match(instructions,/again/);
+  assert.match(instructions,/4,000/);
+  assert.match(instructions,/500/);
+ }
+ assert.match(reviewInstructions(mixed),/given/);
+ assert.doesNotMatch(firstPassInstructions(mixed),/Never change a customer-facing name/);
+ assert.match(firstPassInstructions(mixed),/never placeholders/i);
+ assert.match(firstPassInstructions(mixed),/9\. .*except.*again/);
+ const draft={ref:'d',names:{ca:'Draft',en:'Translation'},placeholder:false,corrections:[]};
+ const rows=(text:string)=>JSON.parse(text.slice(text.lastIndexOf(':\n[')+2));
+ const first=rows(firstPassInput(mixed,mixed.items));
+ const review=rows(reviewInput(mixed,mixed.items,[draft])!);
+ for(const values of [first,review]){
+  assert.equal(values[0].internal,'GUILDAS');
+  assert.equal(values[1].descriptionOf,values[0].id);
+  assert.deepEqual(values[1].again,['ca']);
+  assert.deepEqual(values[1].missing,['en']);
+  assert.equal(values[1].existing.ca,'Original');
+ }
+ assert.deepEqual(review[1].names,{ca:'Draft',es:'Saved',en:'Translation'});
+ assert.deepEqual(review[1].given,['es']);
+});

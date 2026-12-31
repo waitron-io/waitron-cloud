@@ -1,3 +1,4 @@
+import {hasTargets,type Targets} from './job-body.ts';
 import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {AllowanceError,reserveAllowance} from '@waitron-cloud/registration';
@@ -27,7 +28,7 @@ export async function monthSpend(client:PoolClient,venueId:string):Promise<bigin
  return BigInt((await client.query(`SELECT COALESCE(sum(cost_micro_usd),0)::text AS spent FROM translation_jobs
   WHERE venue_id=$1 AND created_at>=date_trunc('month',clock_timestamp(),'UTC')`,[venueId])).rows[0].spent);
 }
-export async function createJob(client:PoolClient,input:{installationId:string;venueId:string;operationId:string;fingerprint:SubmitFingerprint;body:string;total:number;allowanceActor?:{accountId:string;consentId:string}}){
+export async function createJob(client:PoolClient,input:{installationId:string;venueId:string;operationId:string;fingerprint:SubmitFingerprint;body:string;total:number;v2?:boolean;allowanceActor?:{accountId:string;consentId:string}}){
  if((await client.query("SELECT 1 FROM translation_jobs WHERE venue_id=$1 AND state IN ('queued','running')",[input.venueId])).rowCount)fail('job_running');
  const {cap,perItem}=await spendingPolicy(client),left=cap-await monthSpend(client,input.venueId),total=BigInt(input.total);
  if(total*perItem>left){const fits=left<=0n?0n:left/perItem;fail('limit_reached',Number(fits<total?fits:total));}
@@ -41,7 +42,7 @@ export async function createJob(client:PoolClient,input:{installationId:string;v
   }
  }
  const row=(await client.query<JobRow>(`INSERT INTO translation_jobs(id,installation_id,venue_id,operation_id,job_sha256,job_bytes,total,provider,model,prompt_version)
-  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,[randomUUID(),input.installationId,input.venueId,input.operationId,input.fingerprint.jobSha256,input.fingerprint.jobBytes,input.total,translationProvider,translationModel,translationPromptVersion])).rows[0]!;
+  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,[randomUUID(),input.installationId,input.venueId,input.operationId,input.fingerprint.jobSha256,input.fingerprint.jobBytes,input.total,translationProvider,translationModel,input.v2?'translate-all-v2':translationPromptVersion])).rows[0]!;
  await client.query('INSERT INTO translation_job_bodies(job_id,body) VALUES($1,$2)',[row.id,input.body]);
  return row;
 }
@@ -58,8 +59,8 @@ export async function collectJob(client:PoolClient,row:JobRow,cursor:unknown=0,b
  if(row.state!=='done'&&row.state!=='partly_done')fail('not_ready');
  const stored=(await client.query('SELECT body,batch_results FROM translation_job_bodies WHERE job_id=$1',[row.id])).rows[0];
  if(!stored)fail('expired');
- const items=JSON.parse(stored.body).items as {ref:string;missing:string[]}[];
- if(items.filter(item=>item.missing.length>0).length!==row.total)throw new Error('translation_outcomes_invalid');
+ const items=JSON.parse(stored.body).items as (Targets&{ref:string})[];
+ if(items.filter(hasTargets).length!==row.total)throw new Error('translation_outcomes_invalid');
  return collectPage(row.id,row.state,items,stored.batch_results as BatchResults,cursor,byteLimit);
 }
 export async function releaseJob(client:PoolClient,row:JobRow){

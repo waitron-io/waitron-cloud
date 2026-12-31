@@ -129,3 +129,41 @@ test('review preserves a given name even if an internal caller also labels that 
  assert.deepEqual(merged,{results:first,applied:0,dropped:1});
  assert.deepEqual(mergeReview(job,job.items,[],JSON.stringify({changes:[{id:'p02',language:'ca',name:'No result'}]})),{results:[],applied:0,dropped:1});
 });
+
+test('v2 protects unrequested text and accepts saved targets in both passes',()=>{
+ const name={...job.items[1]!,existing:{ca:'Dobble',en:'Doble'},missing:[],again:['ca'],descriptionOf:null};
+ const mixed={...job,items:[name]};
+ const products=[{id:'p01',ca:'Doble',en:'Changed',corrections:['internal','ca','es','en'].map(field=>({field,wrong:'Doble',right:'Double'}))}];
+ const first=checkFirstPass(mixed,[name],JSON.stringify({products}));
+ assert.deepEqual(first[0]?.names,{ca:'Doble'});
+ assert.deepEqual(first[0]?.corrections.map(c=>c.field),['internal','en']);
+ const changes=['ca','en','es'].map(language=>({id:'p01',language,name:'Reviewed'}));
+ const review=mergeReview(mixed,[name],first,JSON.stringify({changes}));
+ assert.deepEqual(review.results[0]?.names,{ca:'Reviewed'});
+ assert.equal(review.dropped,2);
+ assert.throws(()=>checkFirstPass(mixed,[name],JSON.stringify({products:[{id:'p01',ca:'x'.repeat(501)}]})),reason('empty'));
+});
+
+test('description review keeps the draft past 4000 characters',()=>{
+ const d={...job.items[1]!,missing:['ca'],again:[],descriptionOf:'p'};
+ const mixed={...job,items:[d]};
+ const first=[{ref:d.ref,names:{ca:'Draft'},placeholder:false,corrections:[]}];
+ for(const n of [4000,4001]){
+  const changes=[{id:'p01',language:'ca',name:'x'.repeat(n)}];
+  assert.equal(mergeReview(mixed,[d],first,JSON.stringify({changes})).results[0]?.names.ca,n===4000?'x'.repeat(4000):'Draft');
+ }
+});
+
+test('a description or repeat needs a suggestion even for a vague staff name',()=>{
+ const name={...job.items[1]!,staffName:'SPECIAL 7',missing:[],again:['en'],descriptionOf:null};
+ const d={...name,ref:'d',descriptionOf:name.ref,missing:['ca'],again:[]};
+ const mixed={...job,items:[name,d]};
+ const entry={id:'p01',placeholder:true};
+ for(const row of [name,d]){
+  assert.throws(()=>checkFirstPass(mixed,[row],JSON.stringify({products:[entry]})),reason('empty'));
+ }
+ const corrections=['internal','en'].map(field=>({field,wrong:'Spcial',right:'Special'}));
+ const result=checkFirstPass(mixed,[d],JSON.stringify({products:[{...entry,ca:'Soup',corrections}]}));
+ assert.deepEqual(result[0]?.names,{ca:'Soup'});
+ assert.deepEqual(result[0]?.corrections,[corrections[0]]);
+});

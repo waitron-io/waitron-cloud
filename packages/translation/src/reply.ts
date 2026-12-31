@@ -1,4 +1,4 @@
-import type {JobItem,ParsedJob} from './job-body.ts';
+import {hasTargets,requested,textLimit,type JobItem,type ParsedJob} from './job-body.ts';
 import type {ItemResult} from './job-store.ts';
 import {batchIds} from './prompt.ts';
 export class ReplyError extends Error {
@@ -35,13 +35,14 @@ export function checkFirstPass(job:ParsedJob,batch:readonly JobItem[],text:strin
   byId.set(id,entry);
  }
  return batch.flatMap((item,i):ItemResult[]=>{
-  if(!item.missing.length)return [];
+  if(!hasTargets(item))return [];
   const entry=byId.get(ids[i]!);
   if(!entry)throw new ReplyError('missing');
-  const fixes=corrections(entry.corrections,job.languages.enabled);
-  if(entry.placeholder===true)return [{ref:item.ref,names:{},placeholder:true,corrections:fixes}];
+  const fields=item.again?Object.keys(item.existing).filter(l=>!item.again!.includes(l)):job.languages.enabled;
+  const fixes=corrections(entry.corrections,item.descriptionOf?[]:fields);
+  if(entry.placeholder===true&&!item.descriptionOf&&!item.again?.length)return [{ref:item.ref,names:{},placeholder:true,corrections:fixes}];
   const names:Record<string,string>={};
-  for(const lang of item.missing){const name=trimmed(entry[lang]);if(!name||name.length>500)throw new ReplyError('empty');names[lang]=name;}
+  for(const lang of requested(item)){const name=trimmed(entry[lang]);if(!name||name.length>textLimit(item.descriptionOf))throw new ReplyError('empty');names[lang]=name;}
   return [{ref:item.ref,names,placeholder:false,corrections:fixes}];
  });
 }
@@ -53,7 +54,7 @@ export function mergeReview(_job:ParsedJob,batch:readonly JobItem[],first:readon
  for(const raw of changes){
   const c=record(raw)??{},item=typeof c.id==='string'?items.get(c.id):undefined,result=item?byRef.get(item.ref):undefined;
   const lang=c.language,name=trimmed(c.name);
-  if(!item||!result||result.placeholder||typeof lang!=='string'||!item.missing.includes(lang)||lang in item.existing||!name||name.length>500){dropped++;continue;}
+  if(!item||!result||result.placeholder||typeof lang!=='string'||!(lang in item.existing?item.again?.includes(lang):item.missing.includes(lang))||!name||name.length>textLimit(item.descriptionOf)){dropped++;continue;}
   const key=`${c.id}\u001f${lang}`;
   if(seen.has(key)){dropped++;continue;}
   seen.add(key);result.names[lang]=name;applied++;

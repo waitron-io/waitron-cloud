@@ -217,3 +217,16 @@ test('submit returns the consent refusal and preserves a retry after withdrawal'
  assert.deepEqual(await (await post(v,'translation-submit',signed)).json(),first);
  assert.equal(await jobCount(v),1);
 });
+
+test('signed v2 names and descriptions queue together with the v1 envelope',async()=>{
+ const v=await venue();
+ const text=JSON.stringify({...JSON.parse(jobText()),version:2,items:[
+  item('p',{existing:{ca:'Pa'},missing:[],again:['ca'],descriptionOf:null}),
+  item('d',{family:'p',existing:{ca:'x'.repeat(501)},missing:['en'],again:[],descriptionOf:'p'}),
+ ]});
+ const response=await post(v,'translation-submit',v.submit(text));
+ assert.equal(response.status,200);
+ const {jobId,...reply}=await response.json() as {jobId:string};
+ assert.deepEqual(reply,{version:1,state:'queued',total:2});
+ assert.equal((await db.pool.query('SELECT prompt_version FROM translation_jobs WHERE id=$1',[jobId])).rows[0].prompt_version,'translate-all-v2');
+});

@@ -2373,6 +2373,32 @@ length. A job that breaks any rule below is refused with 400 `invalid_request`.
 
 `total`, `done` and `failed` count only items with languages to write.
 
+**Version 2 job body (D847).** Keep the version 1 signature envelope, fingerprint,
+replies and other actions. Set only the job body's `version` to 2. Keep the limits above
+with these changes to every item.
+
+- Add `again`, a list of distinct enabled languages with nonblank text in `existing`.
+  Include the main language here to ask for a better version of its saved text.
+  Use `missing` only for blanks. An empty list requests nothing of that kind.
+- Add `descriptionOf`. Use `null` for names. For a description, use the name's
+  `ref` in this job, with the same kind and family. Send at most one description per name.
+  Supply at least one saved description. Each must be nonblank and at most 4,000 UTF-16
+  code units. The box leaves longer descriptions out.
+- In version 2 a context row has both lists empty. It is either a family head as in
+  version 1 or the name a requested description points to, even for a section.
+  A family head must be a name. A row with only `again` requests work even when
+  `missing` is empty. Request at least one text per job.
+  One requested row uses one allowance unit regardless of language count. A name and
+  its description use two when both are requested. Context uses none. The same count
+  applies to progress and `fits`. Both versions use the stored estimate per text.
+
+In version 2 a suggestion can match the saved text. Only names without repeat requests
+can be placeholders. Cloud returns spelling corrections for staff names and for saved
+names outside `again`. The box should show the same staff correction just once if a name
+and its description both return it. A draft over the length limit causes a retry of the whole batch. If
+every attempt fails, even shorter texts in that batch fail. An invalid review edit
+leaves the draft in place.
+
 **The cap.** The owner approved **US$5 per venue per calendar month (UTC)** as the temporary safety
 cap. Pricing, the replacement monthly allowance and billing remain separate release gates.
 Cloud estimates a job's cost from `total` at a stored rate per item. If the estimate
@@ -2476,7 +2502,7 @@ Poll every five seconds at most.
 
 The response has exactly `version`, `jobId`, `state`, `results`, `failed` and `nextCursor`.
 Build one immutable terminal list from the original submitted items, filtered to those with
-nonempty `missing`, in submit order. Each entry is either its complete result or its failed ref.
+nonempty `missing` or (in version 2) `again`, in submit order. Each entry is either its complete result or its failed ref.
 Worker completion order, batch order and object-key order cannot change that list. The cursor is
 an offset into this filtered list, not into `results` alone or the unfiltered input.
 
@@ -2486,7 +2512,8 @@ submit order. `nextCursor` is the offset immediately after the segment, or `null
 Measure with the candidate's actual `nextCursor`, including `null` on the last page. An item is
 atomic: its names, placeholder flag and corrections stay together and unchanged. The
 [single-item bound](superpowers/plans/2026-10-16-translation-collect-pages.md#single-item-size-proof)
-uses the existing 1 MiB job bound, without adding a language-tag length restriction. Never
+uses the existing 1 MiB job bound. For version 2, add at most 420,000 bytes
+(20 languages × 3,500 extra UTF-16 units × 6 bytes), bringing the bound to 12,140,640 bytes. Never
 drop data to make a page fit.
 
 A complete walk starts at 0 and follows `nextCursor` until null. Every item with languages to
@@ -2494,14 +2521,13 @@ write appears exactly once across that walk, in `results` or in `failed`; contex
 neither. Repeating the same cursor returns the identical semantic page while the job is retained,
 even with a fresh operation ID. Collect never deletes data or extends retention.
 
-`names` holds only languages listed in the item's `missing`, each 1 to 500
-characters. `placeholder: true` comes with empty `names`. An item carries at most 10
+`names` holds only languages listed in the item's `missing` or `again`. Each text has 1 to 500 UTF-16 code units for names or 1 to 4,000 for descriptions. `placeholder: true` comes with empty `names`. An item carries at most 10
 `corrections`; `field` is `internal` or an enabled language code, and `wrong` and `right` are 1 to
 500 characters and differ. A correction to a language the venue entered is a suggestion only. The
 box must drop:
 
 - a result whose `ref` it did not send with languages to write;
-- a name for a language that was not missing.
+- a suggestion outside the languages requested for that row.
 
 The box must read at most 16 MiB of decoded JSON per page, regardless of `Content-Length` or
 compression, and reject an oversized or incomplete response. Do not concatenate response strings
