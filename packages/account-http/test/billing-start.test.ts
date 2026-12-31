@@ -103,6 +103,12 @@ test('Start bills only the chosen venue once for the month after its trial',asyn
  for(const table of ['billing_charges','billing_payment_attempts','billing_paid_periods'])
   assert.equal((await db.pool.query('SELECT 1 FROM '+table+' WHERE organisation_id=$1',[organisationId])).rowCount,1);
  assert.equal((await db.pool.query('SELECT 1 FROM billing_venues WHERE organisation_id=$1 AND scheduled_on IS NOT NULL',[organisationId])).rowCount,0);
+ const second=async()=> (await read()).find((v:{venueId:string})=>v.venueId===sibling);
+ assert.equal((await post(choose,{venueId:sibling,dueNowCents:'0'})).status,200);
+ assert.equal((await second()).sharedLastDay,last);
+ assert.equal((await post(stop,{venueId:sibling})).status,200);
+ assert.equal((await second()).stoppingOn,last);
+ assert.deepEqual(f.p.debits,['collect']);
 });
 
 test('Start refuses a venue outside a trial and a business with a production venue',async()=>{
@@ -945,7 +951,10 @@ test('the trial quote and charge use the price on the first paid day',async()=>{
  assert.equal((await f.post(choose,{venueId:f.venueId,dueNowCents:String(before.dueNowCents)})).status,409);
  assert.deepEqual(f.p.debits,[]);
  f.p.setDebit('succeeded');
- assert.deepEqual((await startQuotedPlan(f)).firstPayment,{grossCents:1815,state:'succeeded'});
+ const paid=await startQuotedPlan(f);
+ assert.deepEqual(paid.firstPayment,{grossCents:1815,state:'succeeded'});
+ assert.ok(paid.lastPaidDay);
+ assert.equal(before.quotedLastDay,paid.lastPaidDay);
 });
 
 import {generateKeyPairSync} from 'node:crypto';
@@ -979,4 +988,19 @@ for(const state of ['pending','succeeded','card','sibling'] as const)test('no tr
  await prepareConnectionProof(db.pool,f.accountId,f.session.token);
  const reply=await request(target,f.session,'/api/account/billing/schedule-test-backup-end',{venueId,trialEndsOn:before.trial.endsOn});
  assert.deepEqual([reply.status,(await read()).backupEnd],[409,undefined]);
+});
+
+import {queueBillingTrialReminders} from '../../registration/src/billing-trial-reminders.ts';
+test('the last free day reminder skips a venue that already paid',async()=>{
+ const f=await expiredTrial(29);
+ const scan=async()=>{
+  await queueBillingTrialReminders(db.pool,db.outbox);
+  return (await db.pool.query("SELECT * FROM email_outbox WHERE kind='billing_trial_reminder'")).rows.filter(row=>{const message=db.outbox.open(row);return "venueId" in message&&message.venueId===f.venueId;});
+ };
+ const [notice]=await scan();
+ assert.ok(notice);
+ await db.pool.query('DELETE FROM email_outbox WHERE id=$1',[notice.id]);
+ f.p.setDebit('succeeded');
+ assert.equal((await startQuotedPlan(f)).firstPayment.state,'succeeded');
+ assert.equal((await scan()).length,0);
 });

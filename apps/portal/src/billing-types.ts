@@ -21,6 +21,7 @@ export interface BillingVenue{
  sharedLastDay?:string;
  paymentPending?:true;
  dueNowCents?:number;
+ quotedLastDay?:string;
  firstPayment?:{grossCents:number;bankStep?:BankStep;state:'pending'|'failed'|'succeeded'|'refunded'};
  lastPaidDay?:string;
  paymentMethods?:{lastFour?:string;selected:'card'|'direct_debit'|null;setup:{kind:'card'|'direct_debit';state:'pending'|'failed'|'verified'}|null};
@@ -65,7 +66,8 @@ export function validBillingView(value:unknown):value is BillingView{
  if(!object(value)||!exact(value,['venues'])||!Array.isArray(value.venues))return false;
  const seen=new Set<string>();
  return value.venues.every(venue=>{
-  if(!object(venue)||!exact(venue,['venueId','level','trial','canStartTrial',...['venueName','dueNowCents','paymentPending','planChosen','planEnded','debitSentOn','debitLastDay','stoppingOn','planChangeUnavailable','stoppedLastDay','sharedLastDay','firstPayment','lastPaidDay','paymentMethods','taxProfile','connectedPrice','backupEnd','endedTrialLastDay','lastTrialWeek'].filter(key=>Object.hasOwn(venue,key))])||Object.hasOwn(venue,'taxProfile')&&!validTaxProfile(venue.taxProfile)||Object.hasOwn(venue,'paymentMethods')&&!validMethods(venue.paymentMethods)||typeof venue.venueId!=='string'||!venueId(venue.venueId)||seen.has(venue.venueId)||!['registered','connected','hosted'].includes(String(venue.level))||typeof venue.canStartTrial!=='boolean')return false;
+  if(!object(venue)||!exact(venue,['venueId','level','trial','canStartTrial',...['venueName','quotedLastDay','dueNowCents','paymentPending','planChosen','planEnded','debitSentOn','debitLastDay','stoppingOn','planChangeUnavailable','stoppedLastDay','sharedLastDay','firstPayment','lastPaidDay','paymentMethods','taxProfile','connectedPrice','backupEnd','endedTrialLastDay','lastTrialWeek'].filter(key=>Object.hasOwn(venue,key))])||Object.hasOwn(venue,'taxProfile')&&!validTaxProfile(venue.taxProfile)||Object.hasOwn(venue,'paymentMethods')&&!validMethods(venue.paymentMethods)||typeof venue.venueId!=='string'||!venueId(venue.venueId)||seen.has(venue.venueId)||!['registered','connected','hosted'].includes(String(venue.level))||typeof venue.canStartTrial!=='boolean')return false;
+  if(Object.hasOwn(venue,'quotedLastDay')&&!date(venue.quotedLastDay))return false;
   if(Object.hasOwn(venue,'lastPaidDay')&&!date(venue.lastPaidDay))return false;
   if(Object.hasOwn(venue,'firstPayment')){
    const p=venue.firstPayment;

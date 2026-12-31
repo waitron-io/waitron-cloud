@@ -26,7 +26,7 @@ type ConnectedPrice={currency:'EUR';netCents:number;grossCents:number};
 type MethodPanel={lastFour?:string;selected:'card'|'direct_debit'|null;setup:{kind:'card'|'direct_debit';state:'pending'|'failed'|'verified'}|null};
 type BackupDates={effectiveEndAt:string;deadlineAt:string};
 type ExitState={revision:number;blocked:boolean;effective_end_at:Date|null;deadline_at:Date|null};
-export type BillingAccountView={venues:{venueId:string;venueName?:string;level:BillingLevel;trial:TrialView|null;endedTrialLastDay?:string;lastTrialWeek?:true;canStartTrial:boolean;planChosen?:boolean;planEnded?:true;debitSentOn?:string;debitLastDay?:string;stoppingOn?:string;planChangeUnavailable?:true;stoppedLastDay?:string;sharedLastDay?:string;paymentPending?:true;dueNowCents?:number;firstPayment?:{grossCents:number;state:string;bankStep?:BankStep};lastPaidDay?:string;connectedPrice?:ConnectedPrice;paymentMethods?:MethodPanel;taxProfile?:TaxProfile;backupEnd?:BackupDates&{scheduled:boolean}}[]};
+export type BillingAccountView={venues:{venueId:string;venueName?:string;level:BillingLevel;trial:TrialView|null;endedTrialLastDay?:string;lastTrialWeek?:true;canStartTrial:boolean;planChosen?:boolean;planEnded?:true;debitSentOn?:string;debitLastDay?:string;stoppingOn?:string;planChangeUnavailable?:true;stoppedLastDay?:string;sharedLastDay?:string;paymentPending?:true;dueNowCents?:number;quotedLastDay?:string;firstPayment?:{grossCents:number;state:string;bankStep?:BankStep};lastPaidDay?:string;connectedPrice?:ConnectedPrice;paymentMethods?:MethodPanel;taxProfile?:TaxProfile;backupEnd?:BackupDates&{scheduled:boolean}}[]};
 function denied():never{throw new AccountHttpError(403,'permission_denied');}
 function conflict():never{throw new AccountHttpError(409,'conflict');}
 async function verified(client:PoolClient,accountId:string):Promise<void>{
@@ -285,6 +285,7 @@ async function readView(client:PoolClient,accountId:string,methodsEnabled=false,
   const unavailable=row.cancelled||venue.scheduledOn&&venue.scheduledOn<=today||first?.debit_sent_on&&first.connected_until<=today;
   result.venues.push({...(paymentMethods&&unavailable?{planChangeUnavailable:true as const}:{}),...(first?.debit_sent_on?{debitSentOn:first.debit_sent_on,debitLastDay:addDays(first.connected_until,-1)}:{}),
    ...(stopped?{stoppedLastDay:addDays(stopped.due,-1)}:{}),
+   ...(trial&&dueNowCents?{quotedLastDay:addDays(nextRenewalAfter(Number(from.slice(8)),from),-1)}:{}),
    ...(sharedLastDay?{sharedLastDay}:{}),
    ...(paymentMethods&&!unavailable&&venue.scheduledLevel==='registered'&&venue.scheduledOn?{stoppingOn:addDays(venue.scheduledOn,-1)}:{}),
    ...(venue.lapsedOn&&first?.plan_ended&&venue.level==='registered'?{planEnded:true as const}:{}),...(paymentPending?{paymentPending:true as const}:{}),...(dueNowCents===undefined?{}:{dueNowCents}),...(first?{firstPayment:{grossCents:Number(first.gross_cents),state:first.state,...(bankStep?{bankStep}:{})},

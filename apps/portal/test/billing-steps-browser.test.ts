@@ -48,6 +48,7 @@ async function fixture(page:Page,ordinary=false,expectedVenue=first,offer?:'tria
     else {chosen=!decline;if(lostReply)return route.abort();}
    }
    return route.fulfill({json:{venues:[{venueId:second,venueName:'Lake',level:'registered',trial:null,canStartTrial:false},{venueId:first,venueName:'River',canStartTrial:false,planChosen:chosen&&!stopping&&!finished,dueNowCents:offer==='trial'?0:1210,
+    ...offer==='pay-trial'&&!chosen?{quotedLastDay:'2027-02-01'}:{},
     ...offer==='pay-trial'&&chosen?{firstPayment:{state:'succeeded',grossCents:1210},lastPaidDay:'2027-02-01',stoppingOn:stopping?'2027-02-01':undefined}:{},
     ...offer!=='ended'?{level:'connected',trial:{level:'connected',startedOn:'2026-12-03',endsOn:'2027-01-02',state:'active',extended:false},lastTrialWeek:true}
      :{level:chosen&&!finished?'connected':'registered',trial:null,
@@ -530,6 +531,7 @@ test('Paid plan from the last week fits '+locale+' '+theme+' '+width,async t=>{
  const server=await fixture(page,false,first,'pay-trial'),c=translations[locale];
  const button=(name:string)=>page.getByRole('button',{name,exact:true});
  const capture=async (step:string)=>{
+  await page.mouse.move(0,0);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   assert.deepEqual(await page.evaluate(async()=>(await (window as any).axe.run(document)).violations.map((v:any)=>v.id)),[]);
   const dir=process.env.BILLING_METHOD_RECEIPT_DIR;
@@ -548,10 +550,13 @@ test('Paid plan from the last week fits '+locale+' '+theme+' '+width,async t=>{
  server.state='verified';await page.evaluate(()=>(window as any).cardReply('success'));
  const pay=button(locale==='en'?'Pay €12.10 and start':'Pagar 12,10 € y empezar');
  await pay.waitFor();await capture('tax');
+ assert.deepEqual(await page.locator('.billing-summary dt').allTextContents(),[c.billingMethodsTitle,c.billingLastDay,c.billingPaidUntil]);
+ assert.match(await page.locator('.billing-summary').innerText(),locale==='en'?/1\sJan\s2027.*1\sFeb\s2027/s:/1\sene\s2027.*1\sfeb\s2027/s);
  await pay.click();await plan.waitFor();
  const receipt=page.getByRole('status').filter({hasText:c.billingDone});
  assert.match(await receipt.first().innerText(),locale==='en'?/We have taken €12.10/:/Hemos cobrado 12,10\s€/);
  await capture('done');
+ assert.deepEqual((await plan.locator('dt').allTextContents()).slice(0,2),[c.billingLastDay,c.billingPaidUntil]);
  await button(c.billingStop).click();
  const dialog=page.locator('.action-window');
  assert.match(await dialog.innerText(),locale==='en'?/You have paid until 1\sFeb\s2027/:/Has pagado hasta el 1\sfeb\s2027/);
@@ -758,7 +763,7 @@ test(`${locale} ${theme} ${width}: Refresh distinguishes a refused debit after s
 });
 
 for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])
-for(const kind of ['trial','paid','shared','debit'] as const)test('Stop paid plan and return to '+kind+' '+locale+' '+theme+' '+width,async t=>{
+for(const kind of ['trial','paid','shared','debit','trial-debit','trial-shared'] as const)test('Stop paid plan and return to '+kind+' '+locale+' '+theme+' '+width,async t=>{
  const browser=await chromium.launch();t.after(()=>browser.close());
  const page=await localPage(browser,{locale,colorScheme:theme,viewport:{width,height:900}});page.setDefaultTimeout(2500);
  await fixture(page);
@@ -780,7 +785,9 @@ for(const kind of ['trial','paid','shared','debit'] as const)test('Stop paid pla
   return route.fulfill({json:{venues:[{venueId:first,venueName:'River',planChangeUnavailable:unavailable?true:undefined,level:finished?'registered':'connected',canStartTrial:false,planChosen:!stopped&&!finished,
    trial:null,dueNowCents:0,connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},
    paymentMethods:{selected:'direct_debit',setup:null,lastFour:'6094'},taxProfile:{legalName:'Test business',address:'Office',taxNumber:'B12345674'},
-   ...kind==='trial'?{trial:{level:'connected',startedOn:'2027-01-02',endsOn:'2027-02-01',state:'active',extended:false},lastTrialWeek:true}
+   ...kind.startsWith('trial-')?{trial:{level:'connected',startedOn:'2026-12-03',endsOn:'2027-01-02',state:'active',extended:false},lastTrialWeek:true,
+    ...kind==='trial-shared'?{sharedLastDay:'2027-02-01'}:{debitSentOn:'2027-01-01',debitLastDay:'2027-02-01',firstPayment:{state:'pending',grossCents:1210}}}
+   :kind==='trial'?{trial:{level:'connected',startedOn:'2027-01-02',endsOn:'2027-02-01',state:'active',extended:false},lastTrialWeek:true}
     :stopped&&!unavailable?{stoppingOn:'2027-01-31'}:{},
    ...kind==='debit'?{debitSentOn:'2027-01-01',debitLastDay:'2027-01-31',firstPayment:{state:'pending',grossCents:1210}}
     :kind==='paid'?{lastPaidDay:'2027-01-31',firstPayment:{state:'succeeded',grossCents:1210}}:finished?{stoppedLastDay:'2027-01-31',endedTrialLastDay:'2026-12-01'}:kind==='shared'?{sharedLastDay:'2027-01-31'}:{}
@@ -795,6 +802,13 @@ for(const kind of ['trial','paid','shared','debit'] as const)test('Stop paid pla
  await dialog.getByRole('button',{name:c.connectAppBack,exact:true}).click();
  assert.deepEqual(writes,[]);
  await stop.click();
+ if(kind.startsWith('trial-')){
+  await page.mouse.move(0,0);await picture('question');
+  assert.match(await dialog.innerText(),locale==='en'?/1\sFeb\s2027/:/1\sfeb\s2027/);
+  assert.ok((await dialog.innerText()).includes(c.billingStopEffect));
+  if(kind==='trial-shared')assert.match(await dialog.innerText(),locale==='en'?/The paid plan ends on/:/El plan de pago termina el/);
+  return;
+ }
  await dialog.getByText(locale==='en'?/31\sJan\s2027/:/31\sene\s2027/).first().waitFor();
  if(kind==='debit')await dialog.getByText(locale==='en'?/If the bank refuses it/:/Si el banco la rechaza/).waitFor();
  if(kind==='paid')assert.match(await dialog.innerText(),locale==='en'?/everything works until then/:/todo funciona hasta entonces/);
@@ -865,14 +879,16 @@ test('a trial card awaiting bank approval cannot be stopped or started again',as
 });
 
 for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])
-for(const mode of (locale==='en'&&theme==='light'&&width===390?['close','iframe','browser','unavailable']:['close']))
+for(const mode of (locale==='en'&&theme==='light'&&width===390?['close','iframe','browser','unavailable']:['close','unavailable']))
 test('bank form closes and reopens without charging twice '+locale+' '+theme+' '+width+' '+mode,async t=>{
  const browser=await chromium.launch();t.after(()=>browser.close());
  const context=await localContext(browser,{locale,colorScheme:theme,viewport:{width,height:844}});
  const bankStep={mechanism:mode==='browser'?['browser']:['iframe','browser'],method:'POST',redirect_url:'https://portal.test/account/billing/bank-return',url:'https://eu-test.oppwa.com/challenge',payload:{token:'test + &'}};
  let starts=0,reads=0,approved=false,refused=false;
  const posts:string[]=[];
- await context.route(bankStep.url,route=>{
+ let release!:()=>void;const ready=new Promise<void>(resolve=>release=resolve);
+ await context.route(bankStep.url,async route=>{
+  if(mode==='close'&&width===390)await ready;
   const request=route.request();assert.equal(request.frame().parentFrame(),mode==='browser'?null:page.mainFrame());posts.push(request.method()+' '+request.url()+' '+request.postData());
   return route.fulfill({contentType:'text/html',body:'<!doctype html><p>Synthetic bank</p><a href="https://portal.test/account/billing/bank-return?reference=test">Approve</a>'});
  });
@@ -896,11 +912,19 @@ test('bank form closes and reopens without charging twice '+locale+' '+theme+' '
  });
  await page.goto('https://portal.test/account/billing');
  await button(c.billingMove).click();await button(locale==='en'?'Pay €12.10 and start':'Pagar 12,10 € y empezar').click();
+ const dir=process.env.BILLING_METHOD_RECEIPT_DIR;
+ const picture=async(step:string)=>{
+  await page.mouse.move(0,0);
+  if(dir){await mkdir(dir,{recursive:true});await page.screenshot({path:dir+'/'+step+'-'+locale+'-'+theme+'-'+width+'.png',fullPage:true});}
+ };
  if(mode==='unavailable'){
   await page.getByText(c.requestFailed,{exact:true}).waitFor();
   assert.equal(await button(c.billingMove).count(),0);
+  await picture('unavailable');
+  assert.equal(await page.locator('wt-form-actions').getByRole('alert').count(),1);
   refused=true;await button(c.refreshSentReports).click();
   await button(c.billingMove).waitFor();
+  await picture('refused');
   assert.equal(posts.length,0);assert.equal(starts,1);return;
  }
  if(mode!=='close'){
@@ -912,10 +936,17 @@ test('bank form closes and reopens without charging twice '+locale+' '+theme+' '
   assert.equal(starts,1);assert.equal(posts.length,1);assert.equal(reads,2);return;
  }
  const form=page.frameLocator('iframe').getByText('Synthetic bank');
- const dir=process.env.BILLING_METHOD_RECEIPT_DIR;
+ const waiting=page.locator('wt-modal').getByText(c.wait,{exact:true});
+ if(width===390){
+  try{await waiting.waitFor();}finally{release();}
+ }
  for(const step of ['bank','reopened']){
   await form.waitFor();
-  if(dir&&step==='bank'){await mkdir(dir,{recursive:true});await page.screenshot({path:dir+'/bank-'+locale+'-'+theme+'-'+width+'.png'});}
+  assert.equal(await waiting.isVisible(),false);
+  const frame=(await page.locator('iframe').boundingBox())!;
+  const gap=(await page.locator('wt-modal wt-form-actions wt-button').boundingBox())!.y-frame.y-frame.height;
+  assert.ok(gap>=0&&gap<60,'Space below the bank form '+gap);
+  if(step==='bank')await picture(step);
   approved=step==='reopened'&&width===390;
   const before=reads;
   await page.locator('wt-modal').getByRole('button',{name:c.close,exact:true}).last().click();
@@ -925,7 +956,7 @@ test('bank form closes and reopens without charging twice '+locale+' '+theme+' '
    const confirm=button(locale==='en'?'Confirm payment':'Confirmar pago');
    const box=(await confirm.boundingBox())!;
    assert.ok((await page.locator('#connected-trial').locator('..').boundingBox())!.y>box.y+box.height);
-   await confirm.click();
+   await picture('pending');await confirm.click();
   }else{
    if(!approved){
     await button(locale==='en'?'Confirm payment':'Confirmar pago').waitFor();

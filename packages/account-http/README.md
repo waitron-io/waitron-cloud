@@ -1243,6 +1243,7 @@ for the last day in the Stop question. The second venue has no paid day of its o
 For Stop and Keep, that month still counts if the paying venue leaves. Stop and Keep
 leave the paying venue unchanged (“a saved choice can start for zero” in the same file).
 After service ends for a first payment refusal, restarting requires confirmation.
+Before you pay during the trial, `quotedLastDay` gives the last day the quoted amount would cover.
 `lastPaidDay` gives the last included day of the Connected month, including one paid for during a trial.
 When `planChangeUnavailable` is true, omit Stop and Keep.
 If another venue is still on the plan and has paid for your first paid day, Start connects

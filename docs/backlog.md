@@ -386,7 +386,9 @@ order. Remote access matters most because Waitron's customer-facing features wai
    does not list real banks’ confirmation addresses. The test form follows the
    [documented 202 response](https://developer.sumup.com/api/checkouts/process)
    as reported by the watcher on 31 December at 21:08. A real response and bank
-   return still need checking. The [local card test](../packages/account-http/test/billing-method-client.test.ts)
+   return still need checking. Check whether SumUp repeats the bank step when
+   you close the window. Without it you can only refresh until the payment ends.
+   The [local card test](../packages/account-http/test/billing-method-client.test.ts)
    checks the customer flag and return address against a substitute.
    Before live charging, implement [scheduled deletion](backlog/data-protection.md)
    and check that a returning venue can start again after deletion.

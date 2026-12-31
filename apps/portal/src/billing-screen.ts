@@ -61,18 +61,20 @@ export function billingScreen(app:PortalApp){
   <p>${c.billingEmpty}</p>
   <a href="/account/venues" @click=${(event:MouseEvent)=>app.follow(event,'/account/venues')}>${c.venues}</a>
  </div></wt-card>`);
+ const trial=venue.level==='connected'?venue.trial:null;
+ const end=trial?new Date(trial.endsOn+'T00:00:00Z'):undefined;
+ if(end)end.setUTCDate(end.getUTCDate()-1);
+ const trialDay=end?detailRow(c.billingLastDay,html`<time datetime=${end.toISOString().slice(0,10)}>${formatDate(end,app.locale,'UTC')}</time>`):nothing;
  if(controller.planStep&&controller.offersPlan){
   const m=venue.paymentMethods!;
   return keptRead(notice,html`<div class="billing-venue"><strong>${venue.venueName}</strong></div>
    <wt-card class="billing-summary"><div class="billing-head"><h2>${c.billingConnected}</h2><b>${monthlyPriceText(app,venue.connectedPrice)}</b></div>
-    ${m.selected?html`<dl class="details">${detailRow(c.billingMethodsTitle,(m.selected==='card'?c.billingMethodCard:c.billingMethodDebit)+(m.lastFour?' ··'+m.lastFour:''))}</dl>`:nothing}
+    ${m.selected?html`<dl class="details">${detailRow(c.billingMethodsTitle,(m.selected==='card'?c.billingMethodCard:c.billingMethodDebit)+(m.lastFour?' ··'+m.lastFour:''))}
+     ${controller.planStep==='tax'&&end&&venue.quotedLastDay?html`${trialDay}${detailRow(c.billingPaidUntil,formatDate(venue.quotedLastDay,app.locale,'UTC'))}`:nothing}</dl>`:nothing}
    </wt-card>${controller.planStep==='method'?methodCard(app,disabled||failed):taxCard(app,disabled||failed)}`);
  }
  const choiceLabels=venueChoiceLabels(controller.venues,c.venueTitle);
  const levels={registered:c.billingRegistered,connected:c.billingConnected,hosted:c.billingHosted};
- const trial=venue.level==='connected'?venue.trial:null;
- const end=trial?new Date(trial.endsOn+'T00:00:00Z'):undefined;
- if(end)end.setUTCDate(end.getUTCDate()-1);
  const price=venue.stoppingOn?undefined:controller.offersPlan||venue.planChosen||!venue.lastTrialWeek&&(venue.canStartTrial||trial)?venue.connectedPrice:undefined;
  const monthlyPrice=monthlyPriceText(app,price);
  const error=controller.errorAction==='keep'&&venue.stoppingOn||['stop','tax','start','verify'].includes(controller.errorAction??'')?undefined:controller.error;
@@ -101,6 +103,7 @@ export function billingScreen(app:PortalApp){
   // Only the initial blank frame submits. The bank's own navigations also fire load.
   if(!bank||!frame.isConnected)return;
   if(frame.dataset.sent){
+   frame.dataset.loaded="yes";
    if(frame.contentDocument?.location.pathname==='/account/billing/bank-return')void closeBank();
    return;
   }
@@ -120,14 +123,15 @@ export function billingScreen(app:PortalApp){
  const success=venue.planChosen&&trial&&!paid&&!controller.offersPlan?c.billingChoiceSaved
   :controller.planSaved&&venue.level==='connected'?(controller.planSaved==='payment'&&paid?.state==='succeeded'&&venue.paymentMethods?.selected==='card'?c.billingTook.replace('{total}',amount(app,paid.grossCents))+' ':'')+c.billingDone:'';
  const last=venue.stoppingOn??venue.debitLastDay??venue.sharedLastDay??venue.lastPaidDay??end;
- const stopping=()=>!last?'':(venue.debitSentOn?(trial?app.copy.billingStopTrialDebit:app.copy.billingStopDebit):trial&&!venue.stoppingOn&&!venue.lastPaidDay?app.copy.billingStopTrial:app.copy.billingStopping)
+ const trialOnly=trial&&!venue.stoppingOn&&!venue.lastPaidDay&&!venue.sharedLastDay&&!venue.debitSentOn;
+ const stopping=()=>!last?'':(venue.debitSentOn?(trial?app.copy.billingStopTrialDebit:app.copy.billingStopDebit):trialOnly?app.copy.billingStopTrial:app.copy.billingStopping)
   .replace('{day}',formatDate(last,app.locale,'UTC').replaceAll(' ','\u00a0'));
  const stop=(event:Event)=>openAction(app,{
   name:'stop-plan',ask:true,proof:false,danger:true,opener:event.currentTarget as HTMLElement,
   heading:()=>app.copy.billingStopQuestion.replace('{venue}',()=>choiceLabels[controller.venues.findIndex(item=>item.venueId===venue.venueId)]??app.copy.venueTitle),
   body:()=>venue.lastPaidDay&&!venue.sharedLastDay&&!venue.debitSentOn
    ?html`<p>${app.copy.billingStopPaid.replace('{day}',formatDate(venue.lastPaidDay,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`
-   :html`${venue.debitSentOn?html`<p>${app.copy.billingOnWay.replace('{day}',formatDate(venue.debitSentOn,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`:nothing}<p>${stopping()}</p>${trial?nothing:html`<p>${app.copy.billingStopEffect}</p>`}`,
+   :html`${venue.debitSentOn?html`<p>${app.copy.billingOnWay.replace('{day}',formatDate(venue.debitSentOn,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`:nothing}<p>${stopping()}</p>${trialOnly?nothing:html`<p>${app.copy.billingStopEffect}</p>`}`,
   confirm:()=>app.copy.billingStop,cancel:()=>app.copy.connectAppBack,
   valid:()=>controller.selected===venue.venueId&&!!controller.venue?.planChosen&&!controller.readFailure,
   ready:()=>!controller.busy&&!controller.waiting,after:()=>app.root.querySelector<HTMLElement>('h1'),
@@ -138,10 +142,13 @@ export function billingScreen(app:PortalApp){
  });
  const content=html`${pending&&!(venue.debitSentOn&&venue.level==='connected')?html`<p role="status" class="billing-pending billing-done"><dashboard-status-dot tone="warning"></dashboard-status-dot><span>${c.billingPaymentPending}</span></p>`
   :success?html`<p role="status" class="billing-pending billing-done"><dashboard-status-dot tone="success"></dashboard-status-dot><span>${success}</span></p>`:nothing}
- ${unavailable?html`<p role="alert">${c.requestFailed}</p>`:nothing}
+ ${unavailable?html`<wt-form-actions class="in-place" .error=${c.requestFailed}></wt-form-actions>`:nothing}
  ${bank&&controller.bankPayment===paid?html`
   <wt-modal class="action-window" open .heading=${c.billingConfirmPayment} @wt-close=${closeBank}>
-   <iframe name="billing-confirmation" title=${c.billingConfirmPayment} style="width:100%;height:50vh;border:0" @load=${submitBank}></iframe>
+   <div class="billing-bank">
+    <iframe name="billing-confirmation" title=${c.billingConfirmPayment} @load=${submitBank}></iframe>
+    ${firstReadNotice('waiting',{waiting:c.wait,retry:c.historyRetry})}
+   </div>
    <wt-form-actions slot="footer"><wt-button @click=${closeBank}>${c.close}</wt-button></wt-form-actions>
   </wt-modal>`:bank?html`<div class="billing-done"><wt-button variant="primary" .disabled=${disabled||failed} @click=${()=>controller.openBank()}>${c.billingConfirmPayment}</wt-button></div>`:nothing}
  <wt-card><section id="connected-trial" aria-label=${c.billingTitle}>
@@ -153,8 +160,8 @@ export function billingScreen(app:PortalApp){
    ${venue.stoppingOn?html`<p>${stopping()}</p>`:venue.canStartTrial||venue.level==='connected'||controller.offersPlan?html`<p>${c.billingIncludes}</p>`:nothing}
    ${end||monthlyPrice||venue.debitSentOn?html`<dl class="details">
     ${venue.debitSentOn?detailRow(c.billingPaymentSent,html`<time datetime=${venue.debitSentOn}>${formatDate(venue.debitSentOn,app.locale,'UTC')}</time>`):nothing}
+    ${trialDay}
     ${venue.lastPaidDay&&!venue.stoppingOn&&!venue.sharedLastDay&&!venue.stoppedLastDay?detailRow(c.billingPaidUntil,formatDate(venue.lastPaidDay,app.locale,'UTC')):nothing}
-    ${end?detailRow(c.billingLastDay,html`<time datetime=${end.toISOString().slice(0,10)}>${formatDate(end,app.locale,'UTC')}</time>`):nothing}
     ${monthlyPrice?detailRow(venue.planChosen||!trial&&controller.offersPlan?c.billingPrice:c.billingAfter,monthlyPrice):nothing}
    </dl>`:nothing}
    ${venue.canStartTrial?html`<p>${c.billingNoCard} ${c.billingNoCharge}</p>`
