@@ -74,7 +74,7 @@ const venueHeadings = new Map([
   [venue, 'Zest'], [venue + '/details', c.venueDetails], [venue + '/email', c.venueEmailPage],
   [venue + '/backups', c.snapshotHistory], [venue + '/remote-access', c.remoteAccess],
 ]);
-const kept = ['/account/settings', ...venueHeadings.keys(), '/account/billing', '/account/staff-history'];
+const kept = ['/account/settings', '/account/settings/alerts', ...venueHeadings.keys(), '/account/billing', '/account/staff-history'];
 for (const address of kept) test(`${address} opens signed in, and again after signing in`, async t => {
   const {page, state, at, signIn, open, nav} = await portal(t, {signedIn: true});
   const readHeading = async () => {

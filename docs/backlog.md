@@ -216,6 +216,8 @@ Open, from the
 
 - Cloud still checks the staff address of a venue in Preparation, though nobody there can use it. A failed
   check keeps the venue at **Setting up**, shows under **Venue details** and sends the alert email.
+- The [sign-in test](../apps/portal/test/return-after-sign-in-browser.test.ts) checks that you return to
+  `/account/settings/alerts` after signing in.
 - The account window needs its two tabs.
 - Reloading the sign-in page, or leaving it for sign-up or a password reset, loses the page you opened
   and ends on the first page. Signing in from another tab leaves the first tab on the sign-in page.
