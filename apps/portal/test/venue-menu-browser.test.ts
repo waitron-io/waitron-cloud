@@ -358,14 +358,20 @@ test('the list of venues has the drawn sizes, and an offer stands 16 pixels abov
   assert.deepEqual({...look, top: 0, bottom: 0}, {names: ['16px', '16px'], states: ['14px', '14px'], grey: [false, true], trouble: [true, false], top: 0, bottom: 0, offer: 16});
 });
 
-test('an offer stays off the pages below the first one and is still on the Account page', async t => {
+test('an incoming offer appears only on the first page', async t => {
   const {open, main, tab} = await portal(t, {owned: two, offers: [offered]});
   await open(page(alba));
   await main.getByRole('heading', {name: 'Alba', exact: true}).waitFor();
   await tab.waitForLoadState('networkidle');
   assert.equal(await main.getByText('Luna SL').count(), 0);
   await open('/account/settings');
-  await main.locator('#owner-transfer-section').getByText('Luna SL', {exact: true}).waitFor();
+  await tab.waitForLoadState('networkidle');
+  assert.equal(await main.getByText('Luna SL').count(), 0);
+  await open('/account/business');
+  await tab.waitForLoadState('networkidle');
+  assert.equal(await main.getByText('Luna SL').count(), 0);
+  await open('/account');
+  await main.getByText('ana@example.test wants to transfer Luna SL to you.', {exact: true}).waitFor();
 });
 
 for (const [name, owned, title] of [['the steps', [], 'Connect your venue'], ['the list', two, 'Venues'], ['the sole venue', one, 'Alba']] as const)

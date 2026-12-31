@@ -153,7 +153,7 @@ button:disabled { cursor: default; opacity: .6; }
 .transfer-heading :is(h2, wt-form-actions) { margin: 0; }
 .transfer-heading wt-form-actions { width: auto; }
 .transfer-heading h2 { flex: 1 1 auto; }
-#owner-transfer-section > ul { list-style: none; padding: 0; margin-block: var(--wt-space-6); }
+#owner-transfer-section ul { list-style: none; padding: 0; margin-block: var(--wt-space-6); }
 #owner-transfer-section .installation { margin: 0; padding: 0; border: 0; }
 #owner-transfer-section .installation + .installation {
   border-block-start: 1px solid var(--wt-color-border);

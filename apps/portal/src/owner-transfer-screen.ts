@@ -7,14 +7,13 @@ import type {PortalApp} from './app.ts';
 import {formatDate,formatDateTime,formatSentenceDate,formatSentenceMinute} from './dates.ts';
 import {offeredNames} from './owner-transfer-types.ts';
 import {translationReadError} from './installation-screen.ts';
-/** One half of the transfers: the offers this person can answer, or all the others. */
-function transferList(app:PortalApp,incoming:boolean){
+function sentAndPastTransfers(app:PortalApp){
  const t=app.transfers,c=app.copy,busy=t.pending||!!t.waiting;
  const now=Date.now();
  const offers=t.data.offers.map(offer=>({
    offer,state:offer.state==='pending'&&Date.parse(offer.expiresAt)<=now?'expired':offer.state,
  }));
- const rows=offers.filter(({offer,state})=>(offer.incoming&&state==='pending')===incoming);
+ const rows=offers.filter(({offer,state})=>!offer.incoming||state!=='pending');
  if(!rows.length)return nothing;
  const pending=rows.filter(row=>row.state==='pending'),past=rows.filter(row=>row.state!=='pending');
  const history=html`<ul class="past-transfers">${past.map(({offer,state})=>html`<li class="installation">
@@ -24,12 +23,12 @@ function transferList(app:PortalApp,incoming:boolean){
  return html`${pending.length?html`<ul>${pending.map(({offer})=>html`<li class="installation">
     ${offer.businessNames?.map(name=>html`<strong>${name||c.unnamedBusiness}</strong>`)}
     <dl class="details">
-     ${offer.incoming?detailRow(c.transferFrom,offer.senderEmail):detailRow(c.transferTo,offer.recipientEmail)}
+     ${detailRow(c.transferTo,offer.recipientEmail)}
      ${detailRow(c.transferStatus,c.transferPending)}
      ${detailRow(c.transferExpiry,formatDateTime(offer.expiresAt,app.locale))}
     </dl>
-    <div class="snapshot-actions">${offer.incoming?html`<wt-button .disabled=${busy} @click=${(e:Event)=>app.askTransferDecision(e.currentTarget as HTMLElement,offer,'accept')}>${c.transferAccept}</wt-button>`:nothing}
-     <wt-button .disabled=${busy} @click=${(e:Event)=>app.askTransferDecision(e.currentTarget as HTMLElement,offer,'cancel')}>${offer.incoming?c.transferRefuse:c.transferCancel}</wt-button></div></li>`)}</ul>`:nothing}
+    <div class="snapshot-actions">
+     <wt-button .disabled=${busy} @click=${(e:Event)=>app.askTransferDecision(e.currentTarget as HTMLElement,offer,'cancel')}>${c.transferCancel}</wt-button></div></li>`)}</ul>`:nothing}
   ${!past.length?nothing:app.accountPage==='business'
     ?html`<details><summary>${c.transferHistory}</summary>${history}</details>`
     :html`<h3>${c.transferHistory}</h3>${history}`}`;
@@ -97,7 +96,7 @@ export function ownerTransferScreen(app:PortalApp){
  const business=app.accountPage==='business';
  if(business&&app.place?.businessId)return nothing;
  const error=business?t.error:t.error??app.businesses.readError;
- const sentAndPast=transferList(app,false);
+ const sentAndPast=sentAndPastTransfers(app);
  if(business&&!error&&sentAndPast===nothing)return nothing;
  const groups=t.data.organisations.filter(o=>app.businesses.data?.businesses.some(b=>b.organisationId===o.id));
  const names=groups.map(o=>app.businesses.names(o.id,app.locale,c.unnamedBusiness));
@@ -112,7 +111,6 @@ export function ownerTransferScreen(app:PortalApp){
     if(section?.isConnected&&(t.error||app.businesses.readError))focusRedLine(section);
    }}></wt-button>
   </wt-form-actions></div>
-  ${business?nothing:transferList(app,true)}
   ${!business&&selected?html`<p>${c.transferIntro.replace('{businesses}',()=>labels[index]!)}</p>
    ${groups.length>1?html`<label class="business-choice">${c.transferBusiness}<select name="ownerTransferOrganisation" aria-label=${c.transferBusiness} ?disabled=${busy}
     @change=${(e:Event)=>{t.organisationId=(e.target as HTMLSelectElement).value;app.draw();}}>${groups.map((org,i)=>html`<option value=${org.id} .selected=${i===index}>${labels[i]}</option>`)}</select></label>`:nothing}
