@@ -5,7 +5,14 @@ import '@waitron-io/ui-core/components/wt-icon';
 import '@waitron-io/ui-core/components/wt-lozenge';
 import './turnstile-widget.ts';
 import {cloudLogo} from './cloud-logo.ts';
+import type {PortalApp} from './app.ts';
 import type {Copy, Locale} from './locale.ts';
+
+export function factRow(app:PortalApp,href:string|undefined,label:string,trouble:boolean,value:unknown,description?:string,action:unknown=nothing){
+ const words=html`<span class="fact-words"><span class="fact-label">${label}</span> <span class="fact-value">${trouble?html`<dashboard-status-dot tone="warning"></dashboard-status-dot>`:nothing}${value}</span></span>`;
+ return href?html`<a class="venue-fact" href=${href} aria-description=${description??nothing} @click=${(event:MouseEvent)=>app.follow(event,href)}>${words}<wt-icon name="chevron-right"></wt-icon></a>`
+  :html`<div class="venue-fact">${words}${action}</div>`;
+}
 
 export function pageHeader(page: {copy: Copy; locale: Locale; setLocale(locale: Locale): void}, follow?: (event: MouseEvent) => void, account?: {signedIn: boolean; checking: boolean; business?: string | undefined; person: ReturnType<typeof html>; actions: ReturnType<typeof html>; refresh(): void}) {
   const c = page.copy;

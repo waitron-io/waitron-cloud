@@ -68,7 +68,7 @@ async function portal(locale:'en'|'es',width=390,theme:'light'|'dark'='light'){
  });
  const load=async(path:string)=>{
   await page.goto('https://portal.test/account/venues/'+id+path);await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
-  if(path)await page.locator('.remote-setup dl').first().waitFor();
+  if(path)await page.locator('.remote-setup .fact-value').first().waitFor();
  };
  /** The state word and its reason, after checking that the venue's own row says the same word. */
  const says=async()=>{
@@ -98,7 +98,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    assert.doesNotMatch(await panel.innerText(),/staff\.venue\.example/);
    assert.equal(await panel.getByText(c.remoteLan,{exact:true}).count(),0);
    assert.equal(await panel.getByText(c.remotePrivacy).count(),0);
-   assert.deepEqual(await panel.locator('dt').allInnerTexts(),[locale==='en'?'Address in use':'Dirección en uso'],'one address stands there once');
+   assert.deepEqual(await panel.locator('.fact-label').allInnerTexts(),[locale==='en'?'Address in use':'Dirección en uso'],'one address stands there once');
    const field=panel.getByRole('textbox',{name:locale==='en'?'Address on your domain':'Dirección en tu dominio',exact:true});
    const example=panel.getByText(locale==='en'?'For example menu.your-cafe.es, not your-cafe.es.':'Por ejemplo carta.tu-cafe.es, no tu-cafe.es.',{exact:true});
    const readable=async()=>((await example.boundingBox())?.height??0)>10;
@@ -241,7 +241,7 @@ test('a venue list older than the settings is read again when the page opens',as
   await load('');await page.locator('main a.venue-fact[href$="/remote-access"]').waitFor();
   list.held=new Promise(resolve=>{release=resolve;});
   await page.locator('main a.venue-fact[href$="/remote-access"]').click();
-  await panel.locator('dl').first().waitFor();
+  await panel.locator('.fact-value').first().waitFor();
   assert.deepEqual(await words(),[]);
   installation.revision=2;Object.assign(remote,{state:'provisioning',health:'unknown'});release();
   await panel.getByText('Setting up',{exact:true}).waitFor();
@@ -338,7 +338,8 @@ test('the Waitron address stands beside an own domain only',async()=>{
   installation.environment='test';delete view.changeable;
   view.names.public={assigned:'venue.example',current:own,recordMoved:false};
   await load('/remote-access');
-  assert.deepEqual(await panel.locator('dt,dd').allInnerTexts(),['Address in use','staff.venue.example','Address in use',own,'Waitron address','venue.example']);
+  await panel.getByText('Older addresses',{exact:true}).click();
+  assert.deepEqual(await panel.locator('.fact-label,.fact-value').allInnerTexts(),['Address in use','staff.venue.example','Address in use',own,'Waitron address','venue.example']);
  }finally{await browser.close();}
 });
 

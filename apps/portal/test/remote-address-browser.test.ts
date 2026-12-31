@@ -231,13 +231,29 @@ for(const entry of ['late verification','domain conflict','limited check','limit
     if(details){
       const panel=page.locator('.remote-setup');
       const replacement=entry==='domain conflict'||entry==='domain'||entry==='open'?chosen:assigned;
-      const list=panel.locator('dl').filter({hasText:'On new links and QR codes'});
+      const list=panel.locator('.public-addresses').filter({hasText:'On new links and QR codes'});
       assert.equal(await list.count(),1);
-      assert.deepEqual(await list.locator('dd').allTextContents(),[
+      const older=list.getByText('Older addresses',{exact:true});
+      assert.equal(await older.count(),entry==='blocked'?0:1);
+      const values=list.locator('.fact-value');
+      if(entry!=='blocked'){
+        assert.equal(await values.last().isVisible(),false);
+        await older.click();
+        await values.last().waitFor();
+      }
+      assert.deepEqual(await values.allTextContents(),[
         ...(domain?[own]:[]),...(replacement===chosen?[chosen]:[]),assigned
       ]);
       assert.deepEqual(await list.locator('a').evaluateAll(nodes=>nodes.map(a=>a.getAttribute('href'))),
         [...(domain?[own]:[]),...(replacement===chosen?[chosen]:[]),...(entry==='open'?[]:[assigned])].map(a=>'https://'+a));
+      if(entry==='open'){
+        await page.context().grantPermissions(['clipboard-read','clipboard-write']);
+        const buttons=list.getByRole('button',{name:'Copy',exact:true});
+        for(const [index,address] of [chosen,assigned].entries()){
+          await buttons.nth(index).click();
+          await t.waitFor(async()=>assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'https://'+address));
+        }
+      }
       if(entry==='blocked'){
         await panel.getByText('Blocked by Waitron',{exact:true}).waitFor();
         await panel.getByText('Links and QR codes with this address no longer work.').waitFor();
@@ -287,7 +303,7 @@ for(const entry of ['late verification','domain conflict','limited check','limit
       assert.equal(await heading.evaluate(el=>getComputedStyle(el).fontSize),'16px');
       assert.equal(await heading.evaluate(el=>getComputedStyle(el).outlineStyle),'none');
       assert.equal(await input.count(),0);
-      const confirmation=panel.locator('wt-disclosure');
+      const confirmation=panel.locator('wt-disclosure.own-domain');
       assert.equal(await confirmation.locator('strong').textContent(),replacement);
       await confirmation.getByText(c.remoteInterruption).waitFor();
       await confirmation.getByText('Links and QR codes with '+own+' will stop working.').waitFor();
@@ -314,7 +330,7 @@ for(const entry of ['late verification','domain conflict','limited check','limit
       await confirmation.getByRole('button',{name:'Stop using it'}).click();
       await panel.getByText(c.remoteSaved).waitFor();
       assert.deepEqual(applies,[{installationId,kind:'public',hostname:replacement,expectedRevision:'1'}]);
-      assert.equal(await list.locator('dd').first().textContent(),replacement);
+      assert.equal(await values.first().textContent(),replacement);
       assert.equal(await input.inputValue(),'');
       assert.ok(await panel.locator('#remote-review button').isDisabled());
       return;

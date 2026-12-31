@@ -118,7 +118,9 @@ owner. The first line says how remote access is now, in the same word as on the 
 Under **Not working** it adds the reason when Cloud knows one. A live venue, or one in
 Preparation, shows only its guest address. **Staff** shows there only while you still use
 your own domain for it, so that you can stop. A test venue shows **Staff** and **Guests**.
-**Waitron address** shows beside **Address in use** only while you use your own domain.
+Select **Copy** beside an address to copy the full URL, including `https://`.
+Once you use a chosen name or your own domain, expand **Older addresses** to see
+and copy the addresses you used before.
 
 For a live or preparation venue with customer menus, go to **Guests**.
 Edit the suggested name and select **Check address**. Read the full address before

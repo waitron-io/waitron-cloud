@@ -1,8 +1,9 @@
 import {closeAction} from './action-window.ts';
 import {remoteFaults} from './alert-screen.ts';
-import {dnsFields,enrollmentError,focusControl,focusRedLine} from './page-parts.ts';
+import {copyText,factRow,dnsFields,enrollmentError,focusControl,focusRedLine} from './page-parts.ts';
 import {permissionActions} from './permission-actions.ts';
 import {html,nothing,type LitElement} from 'lit';
+import {keyed} from 'lit/directives/keyed.js';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import {realVenue,type AccountInstallation} from './installation-types.ts';
 import type {PortalApp} from './app.ts';
@@ -146,10 +147,26 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
  const publicPanel=staffFixed&&v?.venueName?.eligible;
  const pub=v?.names?.public,own=v&&r.ownDomain('public');
  const addresses=[own,r.openChoice,pub?.assigned].filter((a):a is string=>!!a);
- const publicList=()=>html`<dl class="public-addresses">${addresses.map((address,i)=>html`
-  ${i===0?html`<dt>${c.addressPrimary}</dt>`:i===1?html`<dt>${addresses.length===2?c.addressAlso:c.addressOthers}</dt>`:nothing}
-  <dd>${v?.openedAddresses?.includes(address)?html`<a class="tap-link" href=${'https://'+address} target="_blank" rel="noopener noreferrer">${address}</a>`:address}</dd>`)}
- </dl>`;
+ const addressList=(kind:RemoteKind)=>{
+  const name=v!.names![kind],guest=kind==='public'&&publicPanel;
+  const list=guest?addresses:name.current===name.assigned?[name.current]:[name.current,name.assigned];
+  const row=(address:string,label:string)=>{
+   const url='https://'+address,linked=guest?v?.openedAddresses?.includes(address):address===name.current&&ready;
+   const value=linked?html`<a class="tap-link" href=${url} target="_blank" rel="noopener noreferrer">${address}</a>`:address;
+   const copy=async(event:Event)=>{
+    const feedback=(event.currentTarget as HTMLElement).nextElementSibling;
+    const result=await copyText(url);
+    if(feedback?.isConnected)feedback.textContent=c[result];
+   };
+   return keyed(address,factRow(app,undefined,label,false,value,undefined,html`<div class="address-copy">
+    <wt-button @click=${copy}>${c.copyAddress}</wt-button><span role="status"></span></div>`));
+  };
+  return html`<div class="public-addresses">
+   ${row(list[0]!,guest?c.addressPrimary:c.remoteCurrent)}
+   ${list.length>1?html`<wt-disclosure><span slot="heading">${c.olderAddresses}</span>
+    ${list.slice(1).map(address=>row(address,c.remoteAssigned))}</wt-disclosure>`:nothing}
+  </div>`;
+ };
  const focusStop=()=>app.root.querySelector<HTMLElement>('#stop-domain')?.focus();
  const review=async(event:Event)=>{
   const row=(event.currentTarget as HTMLElement).closest<HTMLElement>('.snapshot-actions');
@@ -216,7 +233,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
     const name=v.names![kind],heading='remote-name-'+kind;
     const notice=c.remoteRecordMoved.replace('{hostname}',name.current).replace('{target}',name.assigned);
     return html`<h2 id=${heading} tabindex="-1">${kind==='staff'?c.remoteStaff:c.remotePublic}</h2>
-     ${kind==='public'&&publicPanel?publicList():html`<dl><dt>${c.remoteCurrent}</dt><dd>${ready?html`<a class="tap-link" href=${'https://'+name.current} target="_blank" rel="noopener noreferrer">${name.current}</a>`:name.current}</dd>${name.current===name.assigned?nothing:html`<dt>${c.remoteAssigned}</dt><dd>${name.assigned}</dd>`}</dl>`}
+     ${addressList(kind)}
      ${kind==='public'&&staffFixed?addressChoice(app,disabled):nothing}
      ${name.recordMoved&&!v.revoked?html`<p role="status">${notice}</p>
       <div class="snapshot-actions"><wt-form-actions class="in-place" .error=${r.failedAction===kind&&r.error?c[r.error]:''}>

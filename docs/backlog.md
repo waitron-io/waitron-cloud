@@ -181,7 +181,9 @@ checks that Backups, Remote access and Venue email reopen on the same venue afte
 - Cloud still checks the staff address of a venue in Preparation, though nobody there can use it. A failed
   check keeps the venue at **Setting up**, shows under **Venue details** and sends the alert email.
 - You can [copy the record name and target](../apps/portal/test/remote-hostname-enter-browser.test.ts)
-  before you apply a domain change. Remote access still needs its new layout and the windows to
+  before you apply a domain change. The [address checks](../apps/portal/test/remote-address-browser.test.ts)
+  cover copying the current link and an older address that Cloud has yet to open.
+  Remote access still needs the status and menu changes and the windows to
   choose a name and use your own domain.
 - After that come the account window with its two tabs, and a Business page in place of Account in the menu.
 - Reloading the sign-in page, or leaving it for sign-up or a password reset, loses the page you opened

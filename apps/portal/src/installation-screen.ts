@@ -1,4 +1,4 @@
-import {focusControl,focusRedLine,venueMark} from './page-parts.ts';
+import {factRow,focusControl,focusRedLine,venueMark} from './page-parts.ts';
 import {openAction} from './action-window.ts';
 import {formatRecentMinute} from '@waitron-io/ui-core';
 import '@waitron-io/ui-core/components/wt-lozenge';
@@ -91,12 +91,6 @@ function venueRow(app:PortalApp,href:string,title:string,status:TemplateResult){
 }
 
 /** One line of the venue's card: what it is, how it is now, and the page behind it if this person may open it. */
-function factRow(app:PortalApp,href:string|undefined,label:string,trouble:boolean,value:unknown,description?:string){
- const words=html`<span class="fact-words"><span class="fact-label">${label}</span> <span class="fact-value">${trouble?dot:nothing}${value}</span></span>`;
- return href?html`<a class="venue-fact" href=${href} aria-description=${description??nothing} @click=${(event:MouseEvent)=>app.follow(event,href)}>${words}<wt-icon name="chevron-right"></wt-icon></a>`
-  :html`<div class="venue-fact">${words}</div>`;
-}
-
 /** A recent minute as it stands inside a sentence. */
 function minuteInSentence(app:PortalApp,time:string){
  const label=formatRecentMinute(time,app.locale);

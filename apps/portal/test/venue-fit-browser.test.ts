@@ -163,7 +163,7 @@ for (const locale of ['en', 'es'] as const) test(locale + ': skip navigation and
 
 test('remote addresses have room to tap', async () => {
   const {page} = await openScene(browser, 'remote');
-  const addresses = page.locator('dd a[href^="https://"]');
+  const addresses = page.locator('.remote-setup .fact-value a[href^="https://"]');
   assert.ok(await addresses.count());
   for (const link of await addresses.all()) assert.ok((await link.boundingBox())!.height >= 44);
   await page.close();
