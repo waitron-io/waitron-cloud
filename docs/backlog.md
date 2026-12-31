@@ -319,7 +319,8 @@ order. Remote access matters most because Waitron's customer-facing features wai
    immediate refusal and one four days after service began. The [portal tests](../apps/portal/test/billing-steps-browser.test.ts)
    check both messages in English and Spanish.
    The same API test file checks Stop and Keep during the first debit and at a
-   second venue that joined the paid month for free. The portal controls remain to build.
+   second venue that joined the paid month for free. It also checks that stopping a
+   saved choice leaves the trial running and allows Start again. The portal controls remain to build.
    Before live charging, implement [scheduled deletion](backlog/data-protection.md)
    and check that a returning venue can start again after deletion.
    When plans take effect, the customer gateway must use one shared check to require an active trial or paid plan for guest menus, online ordering and booking.

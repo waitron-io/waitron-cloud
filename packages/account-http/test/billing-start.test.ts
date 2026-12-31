@@ -81,6 +81,12 @@ test('Start saves only the chosen trial venue and never bills, schedules or shor
   assert.equal(row.planChosen,row.venueId===venueId);
   assert.deepEqual(row.trial,before.find((v:{venueId:string})=>v.venueId===row.venueId).trial);
  }
+ assert.equal((await post(stop,{venueId})).status,200);
+ const cleared=(await read()).find((v:{venueId:string})=>v.venueId===venueId);
+ assert.equal(cleared.planChosen,false);
+ assert.deepEqual(cleared.trial,before.find((v:{venueId:string})=>v.venueId===venueId).trial);
+ assert.equal((await post(keep,{venueId})).status,409);
+ assert.equal((await post(choose,{venueId,dueNowCents:'0'})).status,200);
  assert.equal(f.p.calls.length,calls);
  for(const table of ['billing_charges','billing_payment_attempts','billing_paid_periods'])
   assert.equal((await db.pool.query('SELECT 1 FROM '+table+' WHERE organisation_id=$1',[organisationId])).rowCount,0);

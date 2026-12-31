@@ -144,6 +144,9 @@ async function reserveFirstPayment(client:PoolClient,store:BillingStore,lifecycl
  await store.executeOn(client,scope,event(),{type:'begin_attempt',chargeId,methodId,attemptId,requestKey:randomUUID()});
  return {scope,venueId:venue.id,chargeId,attemptId};
 }
+function activeConnectedTrial(trials:readonly TrialView[],today:string){
+ return trials.find(trial=>trial.level==='connected'&&trial.state==='active'&&trial.startedOn<=today&&today<trial.endsOn)??null;
+}
 async function changeConnectedPlan(client:PoolClient,store:BillingStore,row:VenueRow,keep:boolean){
  const scope={organisationId:row.organisation_id,legalBusinessId:row.legal_business_id},venueId=row.id;
  const args=[scope.organisationId,scope.legalBusinessId,venueId];
@@ -152,14 +155,19 @@ async function changeConnectedPlan(client:PoolClient,store:BillingStore,row:Venu
    AND NOT EXISTS(SELECT 1 FROM installations WHERE venue_id=$3 AND superseded_by IS NULL AND portal_removed_at IS NOT NULL)
    AND NOT EXISTS(SELECT 1 FROM data_lifecycles WHERE venue_id=$3 AND state<>'active') FOR UPDATE`,args)).rows[0];
  const venue=await readBillingVenue({client,scope},venueId);
- if(!plan||venue.level!=='connected'||venue.lapsedOn||venue.scheduledLevel&&venue.scheduledLevel!=='registered')conflict();
+ if(!plan||plan.plan_chosen===keep)conflict();
+ if(venue.level==='registered'&&!keep&&activeConnectedTrial((await readVenueHistory({client,scope},venueId)).trials,plan.today)){
+  await client.query('UPDATE billing_venues SET plan_chosen=false WHERE organisation_id=$1 AND legal_business_id=$2 AND venue_id=$3',args);
+  return;
+ }
+ if(venue.level!=='connected'||venue.lapsedOn||venue.scheduledLevel&&venue.scheduledLevel!=='registered')conflict();
  const until=(await client.query(`SELECT max(c.connected_until)::text AS day FROM billing_charges c
   JOIN billing_payment_attempts a ON (a.organisation_id,a.legal_business_id,a.charge_id)=(c.organisation_id,c.legal_business_id,c.id)
   JOIN billing_payment_methods m ON (m.organisation_id,m.legal_business_id,m.id)=(a.organisation_id,a.legal_business_id,a.method_id)
   WHERE c.organisation_id=$1 AND c.legal_business_id=$2 AND c.first_venue_id=$3 AND c.connected_until>$4
    AND (a.state='succeeded' OR a.state='pending' AND a.provider_payment_id IS NOT NULL AND m.kind='direct_debit')`,
   [...args,plan.today])).rows[0].day??(await otherPayment(client,scope,venueId,plan.today))?.until;
- if(!until||plan.plan_chosen===keep||venue.scheduledOn!==(keep?until:null))conflict();
+ if(!until||venue.scheduledOn!==(keep?until:null))conflict();
  await store.executeOn(client,scope,{key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal'}},
   {type:'set_venue',venueId,expectedRevision:venue.revision,value:{level:'connected',connectedFrom:venue.connectedFrom,
    lapsedOn:null,scheduledLevel:keep?null:'registered',scheduledOn:keep?null:until}});
@@ -180,7 +188,7 @@ async function readView(client:PoolClient,accountId:string,methodsEnabled=false,
  for(const row of venues){
   const scope={organisationId:row.organisation_id,legalBusinessId:row.legal_business_id},context={client,scope};
   const venue=await readBillingVenue(context,row.id),history=await readVenueHistory(context,row.id);
-  const trial=history.trials.find(trial=>trial.level==='connected'&&trial.state==='active'&&trial.startedOn<=today&&today<trial.endsOn)??null;
+  const trial=activeConnectedTrial(history.trials,today);
   const ended=history.trials.find(item=>item.level==='connected'&&item.state!=='converted'&&item.endsOn<=today);
   let backupEnd:BackupDates&{scheduled:boolean}|undefined;
   if(backupEndEnabled&&row.environment==='test'){

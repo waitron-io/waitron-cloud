@@ -1184,7 +1184,10 @@ Enable test methods, publish a price, verify a method and save tax details first
 Use a business with test venues only. Saving the method alone chooses no plan.
 Read `planChosen` on each test venue in the reply or through `billing/read`.
 During the trial, Start saves only that venue’s choice. It creates no bill or payment
-schedule. After the trial, Start can collect a first test payment by card or direct debit.
+schedule. During that trial, POST `{venueId}` to `/api/account/billing/stop` to clear
+that choice. The trial continues. Use Start to choose the plan again (see “Start saves
+only the chosen trial venue” in `test/billing-start.test.ts`).
+After the trial, Start can collect a first test payment by card or direct debit.
 While the payment is pending, pressing Start again keeps the same attempt.
 Use `billing/read` to check either payment. A card starts service on confirmation.
 Cloud looks up a missing card reply by checkout reference. For a missing debit reply, it
