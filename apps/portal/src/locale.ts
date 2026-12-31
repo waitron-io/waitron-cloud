@@ -363,7 +363,7 @@ const enBase = {
 
   signInTab:'Sign-in', emailAlerts:'Email alerts',
   serviceAlerts:"Service alerts",
-  alertsHelp:"Choose email alerts for venues you own.",
+  alertsEvent:"When a venue has a problem", alertsUnsaved:"Unsaved changes",
   alertsOn:"On",alertsOff:"Off",alertsTurnOn:"Turn on",alertsTurnOff:"Turn off",
   alertsLanguage:"Email language",
   alertsSave:"Save alert preferences",
@@ -964,7 +964,7 @@ const esBase: typeof enBase = {
 
   signInTab:'Inicio de sesión', emailAlerts:'Alertas por correo',
   serviceAlerts:"Alertas de servicio",
-  alertsHelp:"Elige las alertas por correo de los locales de los que eres titular.",
+  alertsEvent:"Cuando un local tiene un problema", alertsUnsaved:"Cambios sin guardar",
   alertsOn:"Activadas",alertsOff:"Desactivadas",alertsTurnOn:"Activar",alertsTurnOff:"Desactivar",
   alertsLanguage:"Idioma del correo",
   alertsSave:"Guardar preferencias de alertas",

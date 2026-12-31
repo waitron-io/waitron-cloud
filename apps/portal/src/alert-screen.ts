@@ -10,10 +10,10 @@ export function alertScreen(app:PortalApp){
   if(a.loaded)await a.save();else await a.load();
   if(a.error&&section)focusRedLine(section);
  };
- return html`<section aria-label=${c.serviceAlerts}><h2>${c.serviceAlerts}</h2><p>${c.alertsHelp}</p>
+ return html`<section aria-label=${c.serviceAlerts}>
   ${a.saved?html`<p role="status">${c.alertsSaved}</p>`:nothing}
   ${!a.loaded?nothing:html`
-   ${factRow(app, undefined, c.emailAlerts, false, a.enabled ? c.alertsOn : c.alertsOff, undefined,
+   ${factRow(app, undefined, c.alertsEvent, false, a.enabled ? c.alertsOn : c.alertsOff, undefined,
      html`<wt-button id="service-alerts-enabled" .disabled=${disabled}
        @click=${() => a.choose(!a.enabled, a.locale)}>${a.enabled ? c.alertsTurnOff : c.alertsTurnOn}</wt-button>`)}
    ${factRow(app, undefined, c.language, false, a.locale === 'es' ? 'Español' : 'English', undefined,
@@ -21,8 +21,9 @@ export function alertScreen(app:PortalApp){
        @click=${() => { a.editingLanguage = !a.editingLanguage; app.draw(); }}>${c.changeSetting}</wt-button>`)}
    <div ?hidden=${!a.editingLanguage}><div class="business-choice"><label for="alert-language">${c.alertsLanguage}</label><select id="alert-language" ?disabled=${disabled} @change=${(e:Event)=>a.choose(a.enabled,(e.target as HTMLSelectElement).value==='es'?'es':'en')}><option value="en" .selected=${a.locale==='en'}>English</option><option value="es" .selected=${a.locale==='es'}>Español</option></select></div></div>
   `}
+  ${a.dirty && !a.pending ? html`<p role="status">${c.alertsUnsaved}</p>` : nothing}
   <wt-form-actions class="in-place" .error=${a.error?c[a.error]:''}>
-   <wt-button .disabled=${disabled||(a.loaded&&!a.dirty)} @click=${submit}>${a.loaded?c.alertsSave:c.alertsLoad}</wt-button>
+   <wt-button .loading=${a.pending && a.dirty} .disabled=${disabled||(a.loaded&&!a.dirty)} @click=${submit}>${a.loaded?c.alertsSave:c.alertsLoad}</wt-button>
   </wt-form-actions>
  </section>`;
 }

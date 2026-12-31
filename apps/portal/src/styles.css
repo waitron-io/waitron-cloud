@@ -143,6 +143,7 @@ button:disabled { cursor: default; opacity: .6; }
 #account-businesses > .snapshot-actions:not(:has(wt-button)) { display: none; }
 .business-list .fact-label { color: inherit; font-size: 1rem; font-weight: 600; }
 .business-list .fact-value { color: var(--wt-color-text-muted); font-size: .875rem; font-weight: 400; }
+.account-settings { --wt-modal-compact-width: var(--wt-modal-standard-width); }
 .account-settings[full-screen]::part(body) {
   overflow: auto; padding: var(--wt-space-3) var(--wt-modal-inline-padding);
 }
@@ -156,14 +157,16 @@ button:disabled { cursor: default; opacity: .6; }
   cursor: pointer;
 }
 .account-settings [aria-selected=true] { color: var(--wt-color-text); border-color: var(--wt-color-primary); }
-.account-settings h2 { font-size: var(--wt-font-size-xl); margin-block: 0 var(--wt-space-3); }
+#account-security-heading { position: absolute; clip-path: inset(50%); margin: 0; }
 .account-settings section h3 { font-size: var(--wt-font-size-lg); margin-block: var(--wt-space-5) var(--wt-space-2); }
 .account-settings .venue-fact h3 { font: inherit; margin: 0; }
 .account-settings :is(.passkeys, .authenticator) > .venue-fact { flex-wrap: wrap; gap: var(--wt-space-2); }
 :is(.passkeys, .authenticator) > .venue-fact .in-place { flex: 1 1 8rem; min-width: 0; margin: 0; }
 .passkeys .fact-value:empty { display: none; }
 .sessions summary::-webkit-details-marker { display: none; }
-.sessions summary > :is(.view-devices, .hide-devices) { color: var(--wt-color-primary); font-weight: 600; }
+.sessions summary > :is(.view-devices, .hide-devices) {
+  padding: .625rem 1rem; border: 1px solid var(--wt-color-border); border-radius: var(--wt-radius-md); font-weight: 600;
+}
 .sessions details[open] .view-devices, .sessions details:not([open]) .hide-devices { display: none; }
 .account-settings :is(.help, .passkey-list .security-label) { font-size: var(--wt-font-size-md); }
 #owner-transfer-section { overflow-wrap: anywhere; margin-block-start: 1.5rem; }
@@ -239,9 +242,10 @@ summary { cursor: pointer; padding-block: .75rem; }
 .separator { align-items: center; display: flex; gap: .75rem; margin: 1.25rem 0; }
 .separator::before, .separator::after { background: var(--wt-color-border); content: ""; flex: 1; height: 1px; }
 .passkey-signin wt-button { width: 100%; }
-.account-security { border-block-start: 1px solid var(--wt-color-border); margin-block-start: 1.5rem; padding-block-start: .5rem; }
-.sessions, .passkeys { margin-block-start: 1.25rem; }
-.passkeys { border-block-start: 1px solid var(--wt-color-border); padding-block-start: .5rem; }
+.account-security > :is(.passkeys, .authenticator, .sessions) {
+  border-block-start: 1px solid var(--wt-color-border); padding-block: var(--wt-space-3);
+}
+.account-security .passkey-list { padding-inline-start: var(--wt-space-4); margin-block-end: 0; }
 .session-list, .passkey-list, .sent-reports ul { list-style: none; margin: 1rem 0; padding: 0; }
 .sent-reports ul:first-child, .sent-reports ul:first-child > li:first-child { margin-block-start: 0; }
 .session-list li { align-items: center; display: flex; gap: 1rem; justify-content: space-between; margin: 0; padding-block: 1rem; }

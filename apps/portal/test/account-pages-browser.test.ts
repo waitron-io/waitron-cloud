@@ -109,6 +109,10 @@ test('secondary account controls start collapsed and remain available', async t 
   assert.deepEqual(await tabs.getByRole('tab').allTextContents(), ['Sign-in', 'Email alerts']);
   await tabs.getByRole('tab', {name: 'Email alerts'}).click();
   const preferences = page.getByRole('region', {name: 'Service alerts', exact: true});
+  assert.equal(await preferences.locator('.fact-label').first().innerText(), 'When a venue has a problem');
+  const save = (await preferences.getByRole('button', {name: 'Save alert preferences'}).boundingBox())!;
+  const close = (await page.getByRole('button', {name: 'Close', exact: true}).boundingBox())!;
+  assert.ok(close.y - save.y - save.height < 80, 'the footer follows the shorter alerts tab');
   assert.equal(await preferences.evaluate(element => Boolean(document.querySelector('[aria-labelledby="account-security-heading"]')!
     .compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
   await tabs.getByRole('tab', {name: 'Sign-in'}).click();
@@ -149,6 +153,9 @@ test('an active authenticator and a passkey share one recovery count and replace
   }}));
   await page.goto(origin + '/account/settings');
   await page.locator('.passkey-list li').waitFor();
+  const key = (await page.locator('.passkey-list .fact-label').first().boundingBox())!;
+  const heading = (await page.locator('#passkeys-heading').boundingBox())!;
+  assert.ok(key.x > heading.x, 'the key is inset beneath Passkeys');
   const factor = page.locator('.authenticator');
   await factor.getByText('Authenticator is on.', {exact: true}).waitFor();
   assert.equal(await factor.locator('.venue-fact').filter({hasText: 'Authenticator is on.'}).getByRole('button').count(), 1);
@@ -182,6 +189,7 @@ test('Account settings is in the person menu only', async t => {
   await page.getByRole('region', {name: 'Account security', exact: true}).waitFor({timeout: 3500});
   assert.equal(new URL(page.url()).pathname, '/account/settings');
   await page.getByRole('dialog', {name: 'Account settings', exact: true}).waitFor();
+  assert.deepEqual(await page.locator('#account-nav [aria-current=page]').allTextContents(), ['Venue']);
   await page.keyboard.press('Escape');
   await page.waitForURL(origin + '/account');
   const menu = await page.getByRole('navigation', {name: 'Cloud account'}).getByRole('link')

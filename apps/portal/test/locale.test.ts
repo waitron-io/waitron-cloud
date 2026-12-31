@@ -93,7 +93,7 @@ test('the plain wording the owner approved for D815', () => {
     recoveryReplacementCheck: ['Check the new box’s connection, remote access and backups. Being registered does not allow it to sell.', 'Comprueba la conexión, el acceso remoto y las copias de seguridad del servidor nuevo. Estar registrado no le permite vender.'],
     pairBusiness: ['Business', 'Negocio'],
     recoveryBusiness: ['Business', 'Negocio'],
-    alertsHelp: ['Choose email alerts for venues you own.', 'Elige las alertas por correo de los locales de los que eres titular.'],
+    alertsEvent: ['When a venue has a problem', 'Cuando un local tiene un problema'],
     activeSessions: ['Signed-in devices', 'Dispositivos con sesión iniciada'],
     currentSession: ['This device', 'Este dispositivo'],
     signout: ['Sign out', 'Cerrar sesión'],

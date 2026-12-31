@@ -84,7 +84,7 @@ export function screen(app: PortalApp) {
       ${Object.entries(accountPages).filter(([, page]) => page !== 'billing' || state.billingTrialAvailable === true)
         .map(([address, page]) => {
           const path = page === 'venues' ? app.venueLink : address;
-          return html`<li><a href=${path} aria-current=${page === (accountPage === 'remoteAccess' ? 'venues' : accountPage) ? 'page' : nothing}
+          return html`<li><a href=${path} aria-current=${page === (settings || accountPage === 'remoteAccess' ? 'venues' : accountPage) ? 'page' : nothing}
           @click=${(event: MouseEvent) => app.follow(event, path, true)}>${page === 'business' ? (app.multipleBusinesses ? c.recoveryOrganisation : c.pairBusiness) : page === 'venues' ? app.venueWord : c[page]}</a></li>`;
         })}
       </ul></nav>` : nothing;

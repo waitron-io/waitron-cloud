@@ -19,7 +19,7 @@ export function accountTabs(app: PortalApp) {
     <button type="button" role="tab" id=${id} aria-controls=${id + '-panel'}
       aria-selected=${String(selected)} tabindex=${selected ? 0 : -1}
       @click=${() => select(showAlerts)}>${label}</button>`;
-  return html`<wt-modal class="account-settings" .size=${app.phoneLayout.matches ? 'wide' : 'standard'}
+  return html`<wt-modal class="account-settings" .size=${app.phoneLayout.matches ? 'wide' : 'compact'}
     .fullScreen=${app.phoneLayout.matches} .heading=${c.accountSettings}
     .dismissible=${!app.awaitingFactorReply} .open=${visible} @wt-close=${() => { if (visible) app.closeAccountSettings(); }}>
     <div role="tablist" aria-label=${c.accountSettings} @keydown=${(event: KeyboardEvent) => {

@@ -21,10 +21,11 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       page.setDefaultTimeout(4000);
       const c = translations[locale], other = locale === 'en' ? 'es' : 'en';
       const writes: unknown[] = [];
-      let uncertain = false;
+      let uncertain = false, saving = false;
+      const unsaved = page.getByText(locale === 'en' ? 'Unsaved changes' : 'Cambios sin guardar', {exact: true});
       await page.route('https://portal.test/account/settings/alerts', route => route.fulfill({contentType: 'text/html',
         body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
-      await page.route('**/api/account/**', route => {
+      await page.route('**/api/account/**', async route => {
         const path = new URL(route.request().url()).pathname.replace('/api/account', '');
         if (path === '/session' || path === '/session/activity') return route.fulfill({json: {accountId: 'owner', expiresAt: '2099-01-01T00:00:00Z'}});
         if (path === '/passkeys') return route.fulfill({json: {passkeys: []}});
@@ -35,6 +36,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         if (path === '/alerts') {
           if (route.request().method() === 'POST') {
             const body = route.request().postDataJSON() as {enabled: string; locale: string};
+            saving = await save.getAttribute('aria-busy') === 'true';
             writes.push(body);
             if (uncertain) return route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}});
             return route.fulfill({json: {enabled: body.enabled === 'on', locale: body.locale}});
@@ -60,6 +62,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await page.getByText(c.alertsSaved, {exact: true}).count(), 0);
       await turnOff.click();
       assert.equal(await save.isEnabled(), true, 'changing the alert choice enables Save immediately');
+      assert.ok(await unsaved.isVisible());
       await turnOn.click();
       assert.equal(await save.isEnabled(), false, 'reverting the alert choice needs no save');
       await language.selectOption(other);
@@ -70,6 +73,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await language.selectOption(other);
       await save.click();
       await page.getByText(c.alertsSaved, {exact: true}).waitFor();
+      assert.ok(saving);
+      assert.equal(await unsaved.isVisible(), false);
       assert.deepEqual(writes, [{enabled: 'off', locale: other}]);
       assert.equal(await save.isEnabled(), false, 'the server confirmed both choices');
       await save.evaluate(button => (button as HTMLButtonElement).click());
@@ -88,6 +93,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.getByRole('alert').filter({hasText: c.alertsUncertain}).waitFor();
       const error = page.locator('wt-form-actions').filter({has: save}).getByRole('alert');
       assert.equal(await error.filter({hasText: c.alertsUncertain}).count(), 1);
+      assert.ok(await unsaved.isVisible());
       assert.ok(await error.evaluate(line => line.matches(':focus')));
       assert.equal(await save.isEnabled(), true, 'an unconfirmed save remains retryable');
       await turnOff.click();
