@@ -40,7 +40,7 @@ export function checkFirstPass(job:ParsedJob,batch:readonly JobItem[],text:strin
   if(!entry)throw new ReplyError('missing');
   const fields=item.again?Object.keys(item.existing).filter(l=>!item.again!.includes(l)):job.languages.enabled;
   const fixes=corrections(entry.corrections,item.descriptionOf?[]:fields);
-  if(entry.placeholder===true)return [{ref:item.ref,names:{},placeholder:true,corrections:fixes}];
+  if(entry.placeholder===true&&!item.descriptionOf&&!item.again?.length)return [{ref:item.ref,names:{},placeholder:true,corrections:fixes}];
   const names:Record<string,string>={};
   for(const lang of requested(item)){const name=trimmed(entry[lang]);if(!name||name.length>textLimit(item.descriptionOf))throw new ReplyError('empty');names[lang]=name;}
   return [{ref:item.ref,names,placeholder:false,corrections:fixes}];

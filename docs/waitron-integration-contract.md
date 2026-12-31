@@ -2384,11 +2384,19 @@ with these changes to every item.
   `ref` in this job, with the same kind and family. Send at most one description per name.
   Supply at least one saved description. Each must be nonblank and at most 4,000 UTF-16
   code units. The box leaves longer descriptions out.
-- You may include a name solely to identify a requested description, even for a section.
+- This replaces the version 1 context rule. A repeat alone may have empty `missing`.
+  A family head must be a name. You may include a name solely to identify a requested description, even for a section.
   Both target lists are empty for context. Request at least one text per job.
   One requested row uses one allowance unit regardless of language count. A name and
   its description use two when both are requested. Context uses none. The same count
   applies to progress and `fits`. Both versions use the stored estimate per text.
+
+In version 2 a suggestion can match the saved text. Only names without repeat requests
+can be placeholders. Cloud returns spelling corrections for staff names and for saved
+names outside `again`. The box should show the same staff correction just once if both
+rows return it. A draft over the length limit causes a retry of the whole batch. If
+every attempt fails, even shorter texts in that batch fail. An invalid review edit
+leaves the draft in place.
 
 **The cap.** The owner approved **US$5 per venue per calendar month (UTC)** as the temporary safety
 cap. Pricing, the replacement monthly allowance and billing remain separate release gates.
@@ -2503,7 +2511,8 @@ submit order. `nextCursor` is the offset immediately after the segment, or `null
 Measure with the candidate's actual `nextCursor`, including `null` on the last page. An item is
 atomic: its names, placeholder flag and corrections stay together and unchanged. The
 [single-item bound](superpowers/plans/2026-10-16-translation-collect-pages.md#single-item-size-proof)
-uses the existing 1 MiB job bound, without adding a language-tag length restriction. Never
+uses the existing 1 MiB job bound. For version 2, add at most 420,000 bytes
+(20 languages × 3,500 extra UTF-16 units × 6 bytes), bringing the bound to 12,140,640 bytes. Never
 drop data to make a page fit.
 
 A complete walk starts at 0 and follows `nextCursor` until null. Every item with languages to

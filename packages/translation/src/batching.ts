@@ -2,7 +2,8 @@ import {hasTargets,requested,type JobItem} from './job-body.ts';
 export const batchTarget=90;
 export function planBatches(items:readonly JobItem[],main?:string):JobItem[][]{
  const names=items.filter(i=>!i.descriptionOf);
- const batches=nameBatches(names).filter(batch=>batch.some(hasTargets));
+ const active=new Set(names.filter(hasTargets).map(i=>i.family));
+ const batches=nameBatches(names.filter(i=>active.has(i.family)));
  const byRef=new Map(names.map(i=>[i.ref,i]));
  let current=new Map<string,JobItem>(),size=0;
  for(const row of items){

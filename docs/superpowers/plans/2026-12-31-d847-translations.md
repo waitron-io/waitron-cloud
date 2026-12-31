@@ -34,7 +34,7 @@ Enforce targets and lengths twice. Keep valid drafts if review fails. Return sug
 - [ ] `prompt`, `reply`, `batch-runner` — fake replies for both versions, protected languages, corrections, oversized drafts and failed review.
 - [ ] PostgreSQL `billing-allowance-translation`, `worker` — one v2 count including repeats and context, v1 restart and partial failure. `collect-page` — one v2 count across pages.
 
-**Before use.** Document both versions. No venue activation or real AI in tests. Keep outbound disabled. Document that no v2 job goes to the test box until the consent wording covers descriptions (D848). With the owner, extend quality/trial.ts for v2, score both recorded sets and grade new descriptions, repeats and improved names before enabling them (translation README, Quality harness).
+**Before use.** Document both versions. No venue activation or real AI in tests. Keep outbound disabled. Document that no v2 job goes to the test box until the consent wording covers descriptions (D848). With the owner, extend quality/trial.ts for v2, score both recorded sets and grade new descriptions (including one near the length limit), repeats and improved names before enabling them (translation README, Quality harness).
 
 Replace only **Rota solver (paid)** in docs/backlog/service-candidates.md with the [Waitron design](https://github.com/clintongormley/waitron/blob/main/docs/superpowers/specs/2026-12-31-rota-planner-design.md), time limit measured on Cloud machines, price and monthly allowance. No planner work.
 
@@ -42,18 +42,16 @@ Replace only **Rota solver (paid)** in docs/backlog/service-candidates.md with t
 
 ```text
 Land-check:
-product: 125-240
+product: 100-240
 tests: 150-310
 files:
 - docs/superpowers/plans/2026-12-31-d847-translations.md
 - docs/waitron-integration-contract.md
 - docs/backlog.md
-- docs/backlog/translation.md
 - docs/backlog/service-candidates.md
 - packages/translation/README.md
 - packages/translation/src/job-body.ts
 - packages/translation/src/machine.ts
-- packages/translation/src/service.ts
 - packages/translation/src/job-store.ts
 - packages/translation/src/batching.ts
 - packages/translation/src/prompt.ts

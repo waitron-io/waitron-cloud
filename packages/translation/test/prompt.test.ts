@@ -74,7 +74,12 @@ test('both v2 passes see the source, requested languages and the name behind a d
  for(const instructions of [firstPassInstructions(mixed),reviewInstructions(mixed)]){
   assert.match(instructions,/allergens/);
   assert.match(instructions,/again/);
+  assert.match(instructions,/4,000/);
+  assert.match(instructions,/500/);
  }
+ assert.match(reviewInstructions(mixed),/given/);
+ assert.doesNotMatch(firstPassInstructions(mixed),/Never change a customer-facing name/);
+ assert.match(firstPassInstructions(mixed),/never placeholders/i);
  const draft={ref:'d',names:{ca:'Draft',en:'Translation'},placeholder:false,corrections:[]};
  const rows=(text:string)=>JSON.parse(text.slice(text.lastIndexOf(':\n[')+2));
  const first=rows(firstPassInput(mixed,mixed.items));

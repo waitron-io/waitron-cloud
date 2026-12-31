@@ -165,4 +165,6 @@ test('a section description has one source and a matching name, possibly just fo
   assert.throws(()=>parse({...name,missing:['en']},{...description,...change}),refused);
  }
  assert.throws(()=>parse(name,description,{...description,ref:'second'}),refused);
+ assert.throws(()=>parse({...name,family:'d'},{...description,family:'d'}),refused);
+ assert.throws(()=>parse({...name,missing:['en']},{...description,missing:[]}),refused);
 });

@@ -78,3 +78,14 @@ test('names stay together and descriptions carry their context once per batch',(
   assert.deepEqual(batch.filter(i=>!i.descriptionOf).map(i=>[i.ref,i.missing,i.again]),[['h',[],[]],[String(index),[],[]]]);
  }
 });
+
+test('description-only families stay out of name requests and context counts towards 90 rows',()=>{
+ const pairs=Array.from({length:46},(_,i)=>{
+  const name={...item('n'+i),missing:[],again:[],descriptionOf:null};
+  return [name,{...name,ref:'d'+i,descriptionOf:name.ref,existing:{es:'Soup'},missing:['en']}];
+ }).flat();
+ const extra={...item('new'),again:[],descriptionOf:null};
+ const batches=planBatches([extra,...pairs],'es');
+ assert.deepEqual(batches[0]?.map(i=>i.ref),['new']);
+ assert.deepEqual(planBatches(pairs,'es').map(b=>b.length),[90,2]);
+});

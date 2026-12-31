@@ -10,6 +10,8 @@ including in the default language. Use the saved original as the source even whe
 Improve clarity or spelling without changing meaning. Keep good wording unchanged. Keep close to the original length.
 A row with "descriptionOf" contains descriptions of the linked item. Translate descriptions faithfully.
 Preserve quantities, warnings and allergens. Invent no ingredients or claims. Name rules apply to names only.
+Use at most 4,000 characters for each description and 500 for each name.
+Descriptions and rows with languages in "again" are never placeholders, even for vague internal names.
 Rows with both lists empty provide context only.`;
 function targets(item:JobItem,idOf:Map<string,string>){
  return item.again?{missing:item.missing,again:item.again,descriptionOf:item.descriptionOf?idOf.get(item.descriptionOf):null}:{};
@@ -55,7 +57,7 @@ Reply with JSON only, no prose, in exactly this shape:
 {"products": [{"id": "p01", ${shape}, "placeholder": false,
   "corrections": [{"field": "internal", "wrong": "...", "right": "..."}]}]}
 "corrections" is an empty list when there is nothing to fix.
-Every product appears once.`;
+${v2?'Return each requested row once. Omit context rows.':'Every product appears once.'}`;
 }
 export function firstPassInput(job:ParsedJob,batch:readonly JobItem[]){
  const ids=batchIds(batch),idOf=new Map(batch.map((item,i)=>[item.ref,ids[i]!]));
@@ -78,7 +80,7 @@ the dish or drink where one exists, no word-for-word copy of another language's 
 customer needs (what comes with it, the serving size, takeaway) has been lost compared with the internal name and
 the other languages.
 
-${job.items[0]?.again?freshText+' Review the draft in "names" against the original in "existing".':'Names marked "given" were entered by the venue and are never changed.'} Leave a name alone when it is already right.
+${job.items[0]?.again?freshText+' Keep the venue texts marked "given" unchanged. Review the draft in "names" against the original in "existing".':'Names marked "given" were entered by the venue and are never changed.'} Leave a name alone when it is already right.
 
 Reply with JSON only, no prose, listing only the names you would change:
 {"changes": [{"id": "p01", "language": "ca", "name": "...", "reason": "..."}]}

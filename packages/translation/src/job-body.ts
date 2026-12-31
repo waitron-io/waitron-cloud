@@ -60,6 +60,7 @@ export function parseJob(text:string):ParsedJob{
  if(byRef.size!==items.length||!items.some(hasTargets))fail('invalid_request');
  const described=new Set<string>();
  for(const row of items){
+  if(byRef.get(row.family)?.descriptionOf)fail('invalid_request');
   if(!row.descriptionOf)continue;
   const name=byRef.get(row.descriptionOf);
   if(!name||name.descriptionOf||name.family!==row.family||name.kind!==row.kind||
