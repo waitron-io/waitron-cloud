@@ -1,4 +1,4 @@
-import {openAccountMenu} from './open-account-menu.ts';
+import {closeAccountSettings, openAccountMenu} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {mkdir} from 'node:fs/promises';
@@ -137,7 +137,7 @@ test('logout failures remain visible until a successful retry confirms sign-out'
     await page.route('**/api/account/installations',route=>route.fulfill({json:{installations:[]}}));
     await page.route('**/api/account/logout',route=>{attempts++;return route.fulfill(attempts===1?{status:503,json:{error:'temporarily_unavailable'}}:{status:204});});
     await page.goto(`${f.origin}/account/settings`);await page.getByRole('heading', {name: 'Account security', exact: true}).waitFor();
-    await openAccountMenu(page);const signOut=page.getByRole('button',{name:'Sign out',exact:true});
+    await closeAccountSettings(page, translations.en); await openAccountMenu(page);const signOut=page.getByRole('button',{name:'Sign out',exact:true});
     const [failedLogout]=await Promise.all([page.waitForResponse('**/api/account/logout'),signOut.click()]);
     assert.equal(failedLogout.status(),503);
     await page.getByText('We could not sign you out.', {exact: true}).waitFor();
@@ -168,9 +168,12 @@ test('sign-out stays disabled until authenticator startup settles',async()=>{
    await page.goto(f.origin+'/account/settings');await started;
    await page.locator('.sessions summary').click();
    await page.getByText(c.currentSession,{exact:true}).waitFor();
-   await openAccountMenu(page);const signOut=page.getByRole('button',{name:c.signout,exact:true});assert.equal(await signOut.isDisabled(),true);assert.equal(attempts,0);
+   const signOut=page.locator('#account-menu wt-button').filter({hasText:c.signout}).locator('button');
+   assert.equal(await signOut.isDisabled(),true);assert.equal(attempts,0);
    if(process.env.CLOUD_LOGOUT_SHOTS){await mkdir(process.env.CLOUD_LOGOUT_SHOTS,{recursive:true});await page.screenshot({path:`${process.env.CLOUD_LOGOUT_SHOTS}/${locale}-${colorScheme}-${width}.png`,fullPage:true});}
    const settled=page.waitForResponse('**/api/account/authenticator');release();await settled;
+   await signOut.and(page.locator(':enabled')).waitFor({state:'attached'});
+   await closeAccountSettings(page, c);await openAccountMenu(page);
    const [response]=await Promise.all([page.waitForResponse('**/api/account/logout'),signOut.click()]);assert.equal(response.status(),204);assert.equal(attempts,1);
    await page.getByText(c.signedOut,{exact:true}).waitFor();await context.close();
   }

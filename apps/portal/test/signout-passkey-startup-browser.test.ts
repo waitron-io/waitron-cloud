@@ -18,7 +18,7 @@ for (const delayed of ['/authenticator', '/installations']) test(`a passkey prom
   let release!: () => void; let logouts = 0;
   const held = new Promise<void>(resolve => { release = resolve; });
   try {
-    const page = await browser.newPage(); page.setDefaultTimeout(5000);
+    const context = await browser.newContext(); const page = await context.newPage(); page.setDefaultTimeout(5000);
     await page.addInitScript(() => {
       Object.defineProperty(navigator.credentials, 'create', {configurable: true, value: () => {
         (window as unknown as {promptOpen: boolean}).promptOpen = true;
@@ -28,10 +28,11 @@ for (const delayed of ['/authenticator', '/installations']) test(`a passkey prom
     const authenticator = await addVirtualAuthenticator(page.context(), page);
     try {
       const entry = delayed === '/installations' ? '/account/venues' : '/account/settings';
-      await page.route('https://portal.test' + entry, route => route.fulfill({contentType: 'text/html', body: '<div id="portal"></div>'}));
-      await page.route('**/api/account/**', async route => {
+      await context.route(/^https:\/\/portal\.test\/account\/(venues|settings)$/, route => route.fulfill({contentType: 'text/html', body: '<div id="portal"></div>'}));
+      await context.route('**/api/account/**', async route => {
         const actionProof=mockActionProof(route);if(actionProof)return actionProof;
         const path = new URL(route.request().url()).pathname.replace('/api/account', '');
+        if (logouts && path === '/session') return route.fulfill({status: 401, json: {error: 'unauthenticated'}});
         if (path === delayed) await held;
         if (path === '/authenticator') return route.fulfill({json: {active: false, version: 0, recoveryCodesRemaining: 0, available: true}});
         if (path === '/session' || path === '/session/activity') return route.fulfill({json: {accountId: 'owner', expiresAt: '2099-01-01T00:00:00Z'}});
@@ -75,7 +76,7 @@ for (const delayed of ['/authenticator', '/installations']) test(`a passkey prom
       });
       t.diagnostic(JSON.stringify(state));
       assert.equal(await page.getByRole('button', {name: `${c.signout} · ${c.currentSession}`, exact: true}).isDisabled(), false);
-      await openAccountMenu(page);const signOut = page.getByRole('button', {name: c.signout, exact: true});
+      const signOut = page.locator('#account-menu wt-button').filter({hasText: c.signout}).locator('button');
       assert.deepEqual(state, {pending: false, routeEntrySessionPending: false,
         waiting: 0, pairing: false, installations: delayed === '/installations',
         remote: false, recovery: false, security: false,
@@ -86,11 +87,19 @@ for (const delayed of ['/authenticator', '/installations']) test(`a passkey prom
       assert.equal(logouts, 0, 'neither the button nor its handler can bypass pending startup');
       const settled = page.waitForResponse('**/api/account' + delayed);
       release(); await (await settled).finished();
-      await signOut.and(page.locator(':enabled')).waitFor();
+      await signOut.and(page.locator(':enabled')).waitFor({state: 'attached'});
       assert.equal(await page.evaluate(() => (window as unknown as {signoutStartupApp: import('../src/app.ts').PortalApp}).signoutStartupApp.passkeys.pending), true);
       assert.equal(await page.getByRole('button', {name: `${c.signout} · ${c.currentSession}`, exact: true}).isDisabled(), false);
       assert.equal(await signOut.isDisabled(), false, 'the passkey prompt alone does not disable sign-out');
-      await signOut.click();
+      // Closing settings cancels the prompt, so sign out in another tab and recheck this one.
+      const other = await context.newPage();
+      other.setDefaultTimeout(5000);
+      await other.goto('https://portal.test/account/venues');
+      await other.addScriptTag({content: bundle.outputFiles[0]!.text});
+      await openAccountMenu(other);
+      await other.getByRole('button', {name: c.signout, exact: true}).click();
+      await other.getByRole('heading', {name: c.login, exact: true}).waitFor();
+      await page.evaluate(() => (window as unknown as {signoutStartupApp: import('../src/app.ts').PortalApp}).signoutStartupApp.session.check());
       await page.getByRole('heading', {name: c.login, exact: true}).waitFor();
       assert.equal(logouts, 1);
       assert.equal(await page.evaluate(() => (window as unknown as {signoutStartupApp: import('../src/app.ts').PortalApp}).signoutStartupApp.passkeys.pending), false, 'sign-out fences the unfinished passkey operation');
