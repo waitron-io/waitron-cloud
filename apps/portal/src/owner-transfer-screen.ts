@@ -29,7 +29,7 @@ function sentAndPastTransfers(app:PortalApp,organisationId?:string){
      ${detailRow(c.transferExpiry,formatSentenceMinute(offer.expiresAt,app.locale))}
     </dl>
     <div class="snapshot-actions">
-     <wt-button aria-label=${pending.length>1?c.transferCancel+' · '+offer.recipientEmail:nothing} .disabled=${busy} @click=${(e:Event)=>app.askTransferDecision(e.currentTarget as HTMLElement,offer,'cancel')}>${c.transferCancel}</wt-button></div></li>`)}</ul></wt-card>`:nothing}
+     <wt-button aria-label=${pending.length>1?c.transferCancel+' · '+(offeredNames(offer,app.locale,c.unnamedBusiness)||c.unnamedBusiness):nothing} .disabled=${busy} @click=${(e:Event)=>app.askTransferDecision(e.currentTarget as HTMLElement,offer,'cancel')}>${c.transferCancel}</wt-button></div></li>`)}</ul></wt-card>`:nothing}
   ${past.length?html`<wt-card><wt-disclosure heading=${c.transferHistory}>${history}</wt-disclosure></wt-card>`:nothing}`;
 }
 /** Until when an offer can be accepted, which is never more than a day away. */

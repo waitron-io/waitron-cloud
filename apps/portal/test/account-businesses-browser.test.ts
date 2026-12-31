@@ -96,9 +96,19 @@ test('Account owners can register a business without a shared name', async t => 
           if (locale === 'en' && colorScheme === 'light' && width === 390) {
             await panel.getByLabel(c.tax + '*', {exact: true}).fill('ES-0123');
             await add.click();
-            await panel.getByText('These details conflict with an existing registration.', {exact: true}).waitFor();
+            const tax = registration.locator('#business-tax-number');
+            const duplicate = tax.getByText('Another business in your account already uses this tax ID.', {exact:true});
+            await duplicate.waitFor();
+            assert.equal(await tax.locator('input:focus[aria-invalid=true]').count(), 1);
+            await panel.getByLabel(c.name + '*', {exact:true}).fill('Second SL');
+            assert.ok(await duplicate.isVisible());
+            await add.click();
+            await tax.locator('input:focus[aria-invalid=true]').waitFor();
+            await panel.getByLabel(c.name + '*', {exact:true}).fill('Third SL');
             assert.equal(await panel.getByText(c.added, {exact: true}).count(), 0);
             await panel.getByLabel(c.tax + '*', {exact: true}).fill('ES-0456');
+            await page.route('**/api/account/businesses', async route => { assert.ok((await route.fetch()).ok()); await route.abort(); }, {times:1});
+            await add.click(); await registration.getByRole('alert').waitFor();
             await add.click();
             await panel.getByRole('status').getByText(c.added, {exact: true}).waitFor();
             assert.equal(await registration.count(), 0);
@@ -106,13 +116,13 @@ test('Account owners can register a business without a shared name', async t => 
             assert.equal(await panel.getByLabel(c.name + '*', {exact: true}).inputValue(), '');
             assert.equal(await panel.getByLabel(c.tax + '*', {exact: true}).inputValue(), '');
             await panel.getByRole('dialog').screenshot({path: new URL('../dist/registration-added.png', import.meta.url).pathname});
-            assert.equal(writes, 3);
+            assert.equal(writes, 5);
             assert.equal(await registration.locator('[name="organisationId"]').count(), 0);
             await page.keyboard.press('Escape');
             await page.getByRole('button', {name: 'Transfer business'}).click();
             await page.getByLabel('Recipient email*', {exact: true}).fill('recipient@example.test');
             await page.getByRole('button', {name: 'Continue', exact: true}).click();
-            const names = page.locator('.action-window li strong');
+            const names = page.locator('.action-window strong');
             await names.filter({hasText: 'Second SL'}).waitFor();
             assert.deepEqual(await names.allTextContents(), ['Second SL']);
             await page.keyboard.press('Escape');

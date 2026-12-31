@@ -139,7 +139,7 @@ for(const action of ['accept','cancel'] as const)test(`${action} queues both par
  const sent:unknown[]=[];const worker=new EmailWorker(db.pool,db.outbox,{async sendServiceAlert(){},async sendVerification(){},async sendPasswordReset(){},async sendPasswordChanged(){},async sendOwnerTransfer(m:unknown){sent.push(m);}});
  // Drain all pending work, including the now-obsolete invitation, before claiming a message was refused.
  while(await worker.runOnce()){};
- assert.deepEqual(sent.filter(m=>(m as {offerId:string}).offerId===offer.id),[{email:recipient.email,locale:'es',offerId:offer.id,event:action==='accept'?'accepted':'cancelled'}]);
+ assert.deepEqual(sent.filter(m=>(m as {offerId:string}).offerId===offer.id),[{email:recipient.email,locale:'es',offerId:offer.id,businessNames:['Sol SL'],event:action==='accept'?'accepted':'cancelled'}]);
 });
 test('initial recipient app enrollment preserves only its offer, ends the session and permits a fresh signed-in acceptance',async()=>{
  const sender=await signedAccount(),recipient=await signedAccount(false),store=new OwnerTransferStore(db.pool,db.outbox),offer=await store.create(sender.token,sender.csrfToken,sender.organisationId,recipient.email);

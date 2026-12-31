@@ -56,7 +56,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       app.recovery.view = {requestId: request, state: 'awaiting_owner', expiresAt: new Date(Date.now() + 600000).toISOString(), operationId: null, operation: null};
       app.installations.selectOrganisation(second); app.draw();
     }, {request, second});
-    const c = translations[locale], organisation = page.getByLabel(c.recoveryOrganisation, {exact: true}), venue = page.getByLabel(c.recoveryVenue, {exact: true});
+    const c = translations[locale], organisation = page.getByLabel(c.recoveryBusiness, {exact: true}), venue = page.getByLabel(c.recoveryVenue, {exact: true});
     const openVenues = async () => {
       await page.getByRole('link', {name: c.account, exact: true}).click();
       await closeAccountSettings(page, c);

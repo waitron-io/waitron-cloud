@@ -18,6 +18,9 @@ export interface OwnerTransferView {id:string;organisationId:string;organisation
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const enrolled=`EXISTS(SELECT 1 FROM cloud_passkeys WHERE account_id=a.id) OR EXISTS(SELECT 1 FROM cloud_authenticator_factors WHERE account_id=a.id AND secret_envelope IS NOT NULL)`;
 async function lockAccounts(client:PoolClient,ids:(string|null)[]){await client.query('SELECT id FROM cloud_accounts WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE',[ids.filter(Boolean)]);}
+async function transferNames(client:PoolClient,organisationId:string){
+ return (await client.query<{name:string|null}>('SELECT name FROM legal_businesses WHERE organisation_id=$1 ORDER BY name,id',[organisationId])).rows.map(b=>b.name??'');
+}
 async function view(client:PoolClient,row:Offer,accountId:string):Promise<OwnerTransferView>{
  const org=(await client.query<{name:string|null;now:Date;owned:boolean}>(`SELECT name,clock_timestamp() AS now,
   EXISTS (SELECT 1 FROM organisation_memberships WHERE organisation_id=$1 AND account_id=$2 AND is_owner) AS owned
@@ -25,9 +28,7 @@ async function view(client:PoolClient,row:Offer,accountId:string):Promise<OwnerT
  const state=row.state==='pending'&&row.expires_at<=org.now?'expired':row.state;
  // Historical offers remain visible to former owners. Only current authority discloses a live name.
  const organisationName=state==='pending'||org.owned?org.name??'':'';
- const businessNames=state==='pending'
-  ?(await client.query<{name:string|null}>('SELECT name FROM legal_businesses WHERE organisation_id=$1 ORDER BY name,id',[row.organisation_id])).rows.map(b=>b.name??'')
-  :[];
+ const businessNames=state==='pending'?await transferNames(client,row.organisation_id):[];
  return {id:row.id,organisationId:row.organisation_id,organisationName,businessNames,senderEmail:row.sender_email,recipientEmail:row.recipient_email,createdAt:row.created_at.toISOString(),expiresAt:row.expires_at.toISOString(),state,incoming:row.recipient_id===accountId};
 }
 export class OwnerTransferStore {
@@ -111,7 +112,8 @@ export class OwnerTransferStore {
 }
 
 async function notices(client:PoolClient,outbox:EmailOutbox,offer:Offer){
- for(const email of new Set([offer.sender_email,offer.recipient_email]))await outbox.enqueue(client,'owner_transfer',{email,locale:offer.locale,offerId:offer.id,event:offer.state as 'accepted'|'cancelled'});
+ const businessNames=await transferNames(client,offer.organisation_id);
+ for(const email of new Set([offer.sender_email,offer.recipient_email]))await outbox.enqueue(client,'owner_transfer',{email,locale:offer.locale,offerId:offer.id,businessNames,event:offer.state as 'accepted'|'cancelled'});
 }
 // Sign-up holds only its new account. Lock organisations before offers, matching cancellation.
 export async function attachOwnerTransferRecipients(client:PoolClient,accountId:string,email:string):Promise<number>{

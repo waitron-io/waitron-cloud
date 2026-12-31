@@ -44,7 +44,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   const c=translations[locale];
   await page.locator('wt-input[name="recoveryCode"] input').fill('00123456');
   await page.getByRole('button',{name:c.pairInspect,exact:true}).click();
-  const organisation=page.getByLabel(c.recoveryOrganisation,{exact:true});await organisation.waitFor();
+  const organisation=page.getByLabel(c.recoveryBusiness,{exact:true});await organisation.waitFor();
   assert.equal(await organisation.isEnabled(),true);
   await organisation.selectOption(second);
   assert.equal(await organisation.inputValue(),second);
@@ -68,7 +68,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await reading;
   assert.equal(await organisation.isDisabled(),true);assert.equal(await organisation.inputValue(),second);
   release?.();gate=undefined;
-  await page.waitForFunction(label=>!(document.querySelector(`select[aria-label="${label}"]`) as HTMLSelectElement)?.disabled,c.recoveryOrganisation);
+  await page.waitForFunction(label=>!(document.querySelector(`select[aria-label="${label}"]`) as HTMLSelectElement)?.disabled,c.recoveryBusiness);
   assert.equal(await organisation.inputValue(),second);
  }finally{release?.();await browser.close();}
 });

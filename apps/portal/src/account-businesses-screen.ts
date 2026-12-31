@@ -46,6 +46,7 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
   const places = selected ? venues(selected.id) : [];
   const groups = data?.organisations.filter(group => group.canRegister) ?? [];
   const error = controller.error && (!data || !controller.readError) ? c[controller.error] : '';
+  const duplicate = controller.error === 'billingDuplicateTax';
   const focusError = () => {
     const section = app.root.querySelector<HTMLElement>('#account-businesses');
     if (section && controller.error) focusRedLine(section);
@@ -68,6 +69,7 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
     const form = event.currentTarget as HTMLFormElement;
     update(form);
     if (!controller.error || controller.readError) return;
+    if (duplicate && event.target !== form.querySelector('#business-tax-number')) return;
     controller.error = undefined;
     app.draw();
   };
@@ -96,6 +98,7 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
     for (const input of inputs) body[input.name] = input.value;
     if (!await controller.request(body)) {
       if (!controller.data) { app.addingBusiness = false; app.draw(); focusReadError(app); }
+      else if (controller.error === 'billingDuplicateTax') await focusControl(form, '#business-tax-number');
       else focusError();
       return;
     }
@@ -111,11 +114,11 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
       <wt-input id="business-name" name="legalName" .label=${c.legalName} .maxlength=${200}
         autocomplete="organization" required .disabled=${busy}></wt-input>
       <wt-input id="business-tax-number" name="taxNumber" .label=${c.businessTaxNumber} .maxlength=${32}
-        required .disabled=${busy}></wt-input>
+        required .error=${duplicate ? error : ''} .disabled=${busy}></wt-input>
       <dl class="details">${detailRow(c.businessCountry, countryNames.of(data!.countryCode))}</dl>
       <input type="hidden" name="countryCode" value=${data!.countryCode}>
       </div>
-      <div slot="footer" class="remote-actions"><wt-form-actions .error=${error}>
+      <div slot="footer" class="remote-actions"><wt-form-actions .error=${duplicate ? '' : error}>
         <wt-button variant="primary" ${ref(sync)} @click=${save}>${c.businessRegister}</wt-button>
         <wt-button slot="cancel" .disabled=${controller.pending} @click=${close}>${c.billingBackupCancel}</wt-button>
       </wt-form-actions></div>

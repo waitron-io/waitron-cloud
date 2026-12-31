@@ -119,7 +119,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         assert.equal(waiting, true, 'Approve waits for installations');
         assert.deepEqual(approvals, []);
         assert.equal(await page.getByLabel(c.recoveryVenue, {exact: true}).isDisabled(), true);
-        assert.equal(await page.getByLabel(c.recoveryOrganisation, {exact: true}).isDisabled(), true);
+        assert.equal(await page.getByLabel(c.recoveryBusiness, {exact: true}).isDisabled(), true);
         assert.equal(await page.getByRole('radio', {name: c.recoverySnapshotFallback, exact: true}).isDisabled(), true);
         assert.equal(await page.getByRole('radio', {name: c.recoveryContinuous, exact: true}).isDisabled(), true);
         assert.equal(await page.getByRole('checkbox', {name: c.recoveryStopped, exact: true}).isDisabled(), true);

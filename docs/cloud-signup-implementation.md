@@ -89,8 +89,9 @@ and enter its legal name and tax ID. The window shows the country this Cloud ser
 Each business stands alone. If you have two businesses and transfer one,
 you keep the other and its venues.
 
-Retrying the same details keeps one business. Cloud refuses conflicting details
-for an existing tax ID. If your account has just one business with no venues
+If you lose the reply, you can submit the same details again without adding
+a second business. If the business was already on the page, you see a message
+under **Tax ID**. If your account has just one business with no venues
 and no tax ID, enter its existing legal name and its tax ID to fill the gap.
 
 ## Hand over an existing business
@@ -108,8 +109,8 @@ that check.
 
 The recipient has 24 hours to **Accept** or **Refuse**. You can withdraw a
 pending offer with **Cancel transfer**. Each choice asks for confirmation.
-The invitation email names the business. It does not tell you whether
-that address has an account. If you add another business while the offer
+The invitation and the emails confirming acceptance or cancellation name the
+business. Sending an invitation does not tell you whether that address has an account. If you add another business while the offer
 is open, you keep it when the recipient accepts.
 For past offers, you see the other person’s email address and the invitation date.
 

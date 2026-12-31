@@ -4,8 +4,9 @@ import {IdentityError, organisationScopeSql, resolveSession} from '@waitron-clou
 import {RegistrationError} from './index.ts';
 import {requireSignupCountry} from './signup.ts';
 import {transaction} from './transaction.ts';
+import {normaliseTaxNumber} from './tax-number.ts';
 
-export const normaliseTaxNumber = (value: string) => value.toUpperCase().replace(/[\s-]/g, '');
+export {normaliseTaxNumber};
 export function ordinaryOrganisationSql(organisationId: string) {
   // Cleanup retains the labelled venue row so the demo organisation stays reserved.
   return `NOT EXISTS (SELECT 1 FROM venues demo WHERE demo.organisation_id=${organisationId} AND demo.venue_kind='demo')`;

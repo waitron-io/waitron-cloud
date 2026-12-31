@@ -370,6 +370,7 @@ test('Business transfers only the selected business and its venues and Enter can
   const dialog = page.locator('.action-window');
   await dialog.getByText('Old Bar', {exact: true}).waitFor();
   await dialog.getByText('Olive SL', {exact: true}).waitFor();
+  assert.equal(await dialog.locator("li").count(), 0);
   assert.doesNotMatch(await dialog.innerText(), /Solo SL|Private group|Market SL|Market Café/);
   await dialog.getByText(/lose access and each venue’s email address and email domain will be cleared/).waitFor();
   await page.keyboard.press('Enter');
@@ -1704,26 +1705,26 @@ test('businesses with the same legal name keep their number through transfer con
   await page.getByLabel('Recipient email*',{exact:true}).fill('recipient@example.test');
   await page.getByRole('button',{name:'Continue',exact:true}).click();
   const question = page.locator('.action-window');
-  await question.locator('li strong').filter({hasText:/^Sol SL · 2$/}).waitFor();
+  await question.locator('strong').filter({hasText:/^Sol SL · 2$/}).waitFor();
   assert.match(await question.innerText(),/Sol SL · 2/);
 });
 
 const pastTransfer = {id:first, organisationId:first, organisationName:'Hidden', businessNames:['Past SL'],
   senderEmail:'owner@example.test',recipientEmail:'other@example.test',incoming:false,state:'cancelled',expiresAt:'2026-12-01T00:00:00Z'};
 
-test('Business distinguishes pending recipients and shortens deadlines within this year', async t => {
+test('Business distinguishes pending businesses for the same recipient and shortens deadlines within this year', async t => {
   const {page} = await account(t);
   await page.clock.setFixedTime(new Date('2027-03-10T10:00:00Z'));
-  const offers = ['one@example.test', 'two@example.test'].map((recipientEmail, index) => {
+  const offers = ['Sol SL', 'Mar SL'].map((name, index) => {
     const id = first.slice(0,-1) + (index + 1);
-    return {...pastTransfer, id, organisationId: id, recipientEmail, state: 'pending', expiresAt: '2027-03-11T09:00:00Z'};
+    return {...pastTransfer, id, organisationId: id, businessNames: [name], recipientEmail:'two@example.test', state: 'pending', expiresAt: '2027-03-11T09:00:00Z'};
   });
   await page.route('**/api/account/owner-transfers', route => route.fulfill({json: {organisations: [], offers}}));
   await page.goto(origin + '/account/business');
   const sent = page.locator('#owner-transfer-section');
-  await sent.locator('wt-card').getByText('two@example.test', {exact: true}).waitFor();
-  for (const {recipientEmail} of offers)
-    assert.equal(await sent.getByRole('button', {name: 'Cancel transfer · ' + recipientEmail, exact: true}).count(), 1);
+  await sent.locator('wt-card').getByText('two@example.test', {exact: true}).first().waitFor();
+  for (const {businessNames} of offers)
+    assert.equal(await sent.getByRole('button', {name: 'Cancel transfer · ' + businessNames[0], exact: true}).count(), 1);
   assert.doesNotMatch(await sent.innerText(), /2027/);
 });
 
@@ -1951,7 +1952,7 @@ test('a recipient without a business sees no warning about losing access', async
   const accept=page.locator('.action-window');
   await page.getByRole('dialog',{name:'Accept Gift Co and Unnamed business from sender@example.test?',exact:true}).waitFor();
   const consequences=await accept.innerText();
-  assert.match(consequences,/own every business and venue/);
+  assert.match(consequences,/own this business and its venues/);
   assert.match(consequences,/sender will lose access/);
   assert.match(consequences,/email address and email domain will be cleared/);
   assert.match(consequences,/The payment method and the choice of paid plan will also be removed/);
@@ -2085,7 +2086,7 @@ test('accepting a transfer with a duplicate tax ID explains why the offer remain
   const dialog=page.locator('.action-window');
   await dialog.getByRole('button',{name:'Accept',exact:true}).click();
   await dialog.getByRole('alert').waitFor();
-  assert.equal((await dialog.getByRole('alert').innerText()).trim(),'You can’t accept this transfer because a business in your account already uses this tax ID.');
+  assert.equal((await dialog.getByRole('alert').innerText()).trim(),'You already have a business with the same tax ID as the one in this transfer.');
 });
 
 test('cancelling an already accepted transfer tells the sender what happened', async t => {

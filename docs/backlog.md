@@ -462,9 +462,8 @@ movement and outage behaviour against the [requirements and deliberate limits](b
 [Qualify Turnstile and operator warnings](backlog/identity-and-organisations.md#signup-checks-and-operator-warnings)
 before enabling them. Repeat the [Stockholm setup](superpowers/plans/2026-11-21-cloud-setup-qualification.md#stockholm-result-21-november-2026)
 on a released Waitron box, including setup services.
-Confirm the rule for tax numbers when a venue reconnects under a new owner. Moving
-one business by itself and filing a new tax number when you own several organisations
-remain open.
+Confirm the rule for tax numbers when a venue reconnects under a new owner. Filing
+a new tax number when you own several organisations remains open.
 
 ## Free services for open-source Waitron
 
