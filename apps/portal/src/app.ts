@@ -47,6 +47,7 @@ const operatorVenuesPath='/operator/venues';
 export class PortalApp {
   root: HTMLElement;
   path = location.pathname;
+  enteringRecipient = false;
   addingBusiness = this.path === '/account/business' && location.hash === '#add';
   link: Omit<CapturedLink, 'pairingCode'>;
   setupPairing: SetupPairingLink | undefined;
@@ -721,6 +722,7 @@ export class PortalApp {
     // Only the browser moving by itself, as Back does, can bring a # with it.
     const fragment = push ? hash : location.hash;
     const place = accountPlace(path, fragment);
+    this.enteringRecipient = false;
     this.addingBusiness = path === '/account/business' && fragment === '#add';
     dropAction(this);
     this.root.querySelector<HTMLElement>('#account-menu:popover-open, #account-nav:popover-open')?.hidePopover();
@@ -1658,6 +1660,7 @@ export class PortalApp {
     if(!validEmail(email)){
       t.emailError='emailError';this.draw();void focusControl(this.root,'wt-input[name=ownerTransferEmail]');return;
     }
+    this.enteringRecipient = false;
     const businesses=()=>this.businesses.data?.businesses.filter(b=>b.organisationId===organisationId);
     const ids=()=>businesses()?.map(b=>b.id).sort().join(',');
     let listed:string|undefined;

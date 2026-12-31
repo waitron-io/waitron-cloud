@@ -3,6 +3,7 @@ import {ref} from 'lit/directives/ref.js';
 import {detailRow} from '@waitron-io/ui-core';
 import type {WtInput} from '@waitron-io/ui-core/components/wt-input';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
+import {transferBusiness} from './owner-transfer-screen.ts';
 import {businessLabels} from './business-labels.ts';
 import {focusControl, focusRedLine} from './page-parts.ts';
 import type {PortalApp} from './app.ts';
@@ -117,6 +118,7 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
           ${onBusiness ? nothing : detailRow(c.businessCountry, b.countryCode ? countryNames.of(b.countryCode) : '—')}</dl>
         ${onBusiness ? app.installations.installations.filter(v => !v.portalRemovedAt && v.legalBusinessId === b.id)
           .map(v => html`<div>${link('/account/venues/' + v.venueId, app.venueTitle(v))}</div>`) : nothing}</div>`)}
+    ${selected ? transferBusiness(app, selected.organisationId) : nothing}
     ${groups.length || data?.canStartOrganisation ? onBusiness ? html`
       <wt-button id="add-business" @click=${() => {
         app.addingBusiness = true;

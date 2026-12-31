@@ -224,6 +224,48 @@ test('Add business discards cancelled edits and shows the saved business after E
   assert.deepEqual(writes, [{legalName: 'Market SL', taxNumber: 'B87654321', countryCode: 'ES'}]);
 });
 
+test('Business transfers only the selected group and Enter cannot send it', async t => {
+  const cafe = installation('2', 'Market Café'), bar = installation('3', 'Old Bar');
+  bar.legalBusinessId = bar.venueId;
+  const {page, calls} = await account(t, false, false, [cafe, bar]);
+  const other = installation('4').venueId;
+  const organisations = [other, first].map(id => ({id, name: 'Private group', canRegister: true}));
+  const businesses = [other, first, bar.venueId].map((id, i) => ({id, organisationId: i ? first : other,
+    legalName: ['Solo SL', 'Market SL', 'Olive SL'][i], countryCode: 'ES', taxNumber: null}));
+  await page.route('**/api/account/action-proof', route => mockActionProof(route));
+  await page.route('**/api/account/owner-transfers', route => route.fulfill({json: {organisations, offers: []}}));
+  await page.route('**/api/account/businesses', route => route.fulfill({json: {
+    organisations, businesses, canStartOrganisation: false, countryCode: 'ES',
+  }}));
+  await page.goto(origin + '/account/business/' + other);
+  const single = page.getByRole('button', {name: 'Transfer business', exact: true});
+  await single.click();
+  const address = page.getByLabel('Recipient email*', {exact: true});
+  await address.fill('invalid');
+  await page.getByRole('button', {name: 'Continue', exact: true}).click();
+  await page.locator('wt-input[name=ownerTransferEmail] input:focus').waitFor();
+  await address.fill('discard@example.test');
+  await page.keyboard.press('Escape');
+  await page.locator('#transfer-business:focus').waitFor();
+  await single.click();
+  assert.equal(await address.inputValue(), '');
+  await page.keyboard.press('Escape');
+  await page.goto(origin + '/account/business/' + bar.venueId);
+  await page.getByRole('button', {name: 'Transfer all businesses'}).click();
+  assert.equal(await address.inputValue(), '');
+  await address.fill('new@example.test');
+  await address.press('Enter');
+  await page.getByRole('dialog', {name: 'Transfer to new@example.test?'}).waitFor();
+  const dialog = page.locator('.action-window');
+  await dialog.getByText('Old Bar', {exact: true}).waitFor();
+  for (const name of ['Market SL', 'Market Café', 'Olive SL']) await dialog.getByText(name, {exact: true}).waitFor();
+  assert.doesNotMatch(await dialog.innerText(), /Solo SL|Private group/);
+  await dialog.getByText(/lose access and each venue’s email address and domain settings will be cleared/).waitFor();
+  await page.keyboard.press('Enter');
+  await dialog.waitFor({state: 'hidden'});
+  assert.ok(!calls.includes('/owner-transfers/create'));
+});
+
 test('Business links show the selected tax number and only its venues, never a fallback for an unknown ID', async t => {
   const cafe = installation('2', 'Market Café'), bar = installation('3', 'Old Bar');
   bar.legalBusinessId = bar.venueId;
@@ -1565,7 +1607,7 @@ test('a transfer names the venue and requires a valid recipient before asking', 
   await dialog.getByText('Market Square', {exact:true}).waitFor();
   await dialog.getByText('Added Later SL',{exact:true}).waitFor();
   await dialog.getByText('Old Market (removed)',{exact:true}).waitFor();
-  await dialog.getByText('They have 24 hours to accept. When they accept, you will lose access and each venue’s email settings will be cleared.', {exact:true}).waitFor();
+  await dialog.getByText('They have 24 hours to accept. When they accept, you will lose access and each venue’s email address and domain settings will be cleared.', {exact:true}).waitFor();
   await page.keyboard.press('Escape');
   await dialog.waitFor({state:'detached'});
   assert.ok(!calls.includes('/owner-transfers/create'));

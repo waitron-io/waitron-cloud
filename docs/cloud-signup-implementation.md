@@ -86,11 +86,14 @@ and no tax ID, enter its existing legal name and its tax ID to fill the gap.
 
 ## Hand over an existing business
 
-When someone else takes over your business, open **Account → Transfer ownership**.
-If you own several sets, choose one under **Businesses to transfer**.
-Enter the recipient’s email and press **Send transfer**.
-Check the address, businesses and venues in the window. The transfer includes
-every business listed in the window. Press **Send transfer** to confirm.
+When someone else takes over your business, open **Business**. If you see
+**Businesses**, choose the business from the list. Choose **Transfer business**
+or **Transfer all businesses** if several businesses go together.
+
+Enter the recipient’s email and press **Continue**. Check the address and
+every business and venue in the window. You lose access to all of them when
+the recipient accepts. Cloud also clears each venue’s email address and domain
+settings. Press **Send transfer** to confirm.
 If Cloud asks you to verify your identity, the offer goes out when you finish
 that check.
 
