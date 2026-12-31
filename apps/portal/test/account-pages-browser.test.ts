@@ -105,9 +105,13 @@ test('secondary account controls start collapsed and remain available', async t 
   await page.goto(origin + '/account/settings');
   const security = page.getByRole('region', {name: 'Account security', exact: true});
   await security.waitFor();
+  const tabs = page.getByRole('tablist');
+  assert.deepEqual(await tabs.getByRole('tab').allTextContents(), ['Sign-in', 'Email alerts']);
+  await tabs.getByRole('tab', {name: 'Email alerts'}).click();
   const preferences = page.getByRole('region', {name: 'Service alerts', exact: true});
   assert.equal(await preferences.evaluate(element => Boolean(document.querySelector('[aria-labelledby="account-security-heading"]')!
     .compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
+  await tabs.getByRole('tab', {name: 'Sign-in'}).click();
   assert.equal(await page.locator('#owner-transfer-section').count(), 0);
   const credentials = security.getByLabel('New password', {exact: true});
   const sessions = security.getByText('This device', {exact: true});
@@ -1023,7 +1027,7 @@ for (const saving of [false, true]) test(`cancelling a handover preserves ${savi
     else reads++;
     await route.fulfill({json: {enabled: write, locale: 'en'}});
   });
-  await page.goto(origin + '/account/settings');
+  await page.goto(origin + '/account/settings/alerts');
   const choice = page.locator('#service-alerts-enabled');
   await choice.check();
   if (saving) {
@@ -1057,7 +1061,7 @@ for (const saving of [false, true]) test(`cancelling a handover preserves ${savi
 test('the service alert action stays below its language selector while scrolling', async t => {
   const {page} = await account(t);
   await page.setViewportSize({width: 390, height: 900});
-  await page.goto(origin + '/account/settings');
+  await page.goto(origin + '/account/settings/alerts');
   const language = page.locator('#alert-language');
   await language.waitFor();
   const save = page.getByRole('button', {name: 'Save alert preferences'});
@@ -1663,7 +1667,7 @@ test('Refresh transfers reads names again and offers only the sets with business
   const businesses = organisations.slice(1).map(({id})=>({id,organisationId:id,legalName:'Sol SL',countryCode:'ES',taxNumber:null}));
   await page.route('**/api/account/owner-transfers',r=>r.fulfill({json:{organisations,offers:[pastTransfer]}}));
   await page.route('**/api/account/businesses',r=>r.fulfill({json:{organisations:organisations.slice(1),businesses,countryCode:'ES',canStartOrganisation:false}}));
-  await page.goto(origin+'/account/settings');
+  await page.goto(origin+'/account/settings/alerts');
   await page.locator('#alert-language').waitFor();
   await page.getByRole('link',{name:'Businesses',exact:true}).first().waitFor({state:'attached'});
   assert.equal(await page.locator('#account-businesses, #owner-transfer-section').count(),0);
@@ -2075,4 +2079,30 @@ test('service setup ends with the first backup and distinguishes a switched-off 
   venue.services[2]!.state='unconfigured';
   Object.assign(venue,{menuBlockedByWaitron:true});
   assert.deepEqual(await details(),['Off','Blocked by Waitron']);
+});
+
+test('settings tabs keep edits and replace the address so reload opens Email alerts', async t => {
+  const {page} = await account(t);
+  await page.goto(origin + '/account/settings');
+  await page.locator('.credential-settings summary').click();
+  const password = page.getByLabel('New password', {exact: true});
+  await password.fill('unfinished');
+  const signIn = page.getByRole('tab', {name: 'Sign-in'});
+  const alerts = page.getByRole('tab', {name: 'Email alerts'});
+  const length = await page.evaluate(() => history.length);
+  assert.deepEqual(await page.getByRole('tab', {selected: true}).allTextContents(), ['Sign-in']);
+  await signIn.press('ArrowRight');
+  assert.ok(await alerts.evaluate(el => el.matches(':focus')));
+  assert.equal(page.url(), origin + '/account/settings/alerts');
+  assert.equal(await password.isVisible(), false);
+  await page.locator('#alert-language').selectOption('es');
+  await alerts.press('ArrowLeft');
+  assert.equal(page.url(), origin + '/account/settings');
+  assert.equal(await password.inputValue(), 'unfinished');
+  await alerts.click();
+  assert.equal(await page.locator('#alert-language').inputValue(), 'es');
+  assert.equal(await page.evaluate(() => history.length), length);
+  await page.reload();
+  await page.getByRole('tabpanel', {name: 'Email alerts'}).waitFor();
+  assert.equal(await page.getByRole('tabpanel', {name: 'Sign-in'}).count(), 0);
 });

@@ -143,11 +143,16 @@ button:disabled { cursor: default; opacity: .6; }
 #account-businesses > .snapshot-actions:not(:has(wt-button)) { display: none; }
 .business-list .fact-label { color: inherit; font-size: 1rem; font-weight: 600; }
 .business-list .fact-value { color: var(--wt-color-text-muted); font-size: .875rem; font-weight: 400; }
-.account-settings > section + section {
-  border-block-start: 1px solid var(--wt-color-border);
-  margin-block-start: var(--wt-space-6);
-  padding-block-start: var(--wt-space-6);
+.account-settings [role=tablist] {
+  display: flex; gap: var(--wt-space-2); border-block-end: 1px solid var(--wt-color-border);
+  margin-block-end: var(--wt-space-3);
 }
+.account-settings [role=tab] {
+  font: inherit; font-size: .9375rem; font-weight: 600; min-height: 44px; padding: 0 var(--wt-space-2);
+  background: none; border: 0; border-block-end: 3px solid transparent; color: var(--wt-color-text-muted);
+  cursor: pointer;
+}
+.account-settings [aria-selected=true] { color: var(--wt-color-text); border-color: var(--wt-color-primary); }
 .account-settings h2 { font-size: var(--wt-font-size-xl); margin-block: 0 var(--wt-space-3); }
 .account-settings section h3 { font-size: var(--wt-font-size-lg); margin-block: var(--wt-space-5) var(--wt-space-2); }
 .account-settings :is(.help, .passkey-list .security-label) { font-size: var(--wt-font-size-md); }

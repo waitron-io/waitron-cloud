@@ -13,8 +13,7 @@ import { pairingScreen } from './pairing-screen.ts';
 import {connectEmailScreen} from './connect-email-screen.ts';
 import {boxPasswordScreen, codeFirstScreen, connectScreen} from './connect-screen.ts';
 import {passkeyAccountScreen,passkeySignInScreen} from './passkey-screen.ts';
-import {alertScreen} from './alert-screen.ts';
-import {accountSecurityScreen} from './account-security-screen.ts';
+import {accountTabs} from './account-tabs.ts';
 import { html, nothing } from 'lit';
 import { submitOnEnter } from '@waitron-io/ui-core/submit-on-enter';
 import '@waitron-io/ui-core/components/wt-card';
@@ -109,7 +108,7 @@ export function screen(app: PortalApp) {
     const accountContent = () => {
       switch (accountPage) {
         case 'business': return html`${accountBusinessesScreen(app, countryNames)}${ownerTransferScreen(app)}`;
-        case 'account': return html`<div class="account-settings">${accountSecurityScreen(app)}${alertScreen(app)}</div>`;
+        case 'account': return accountTabs(app);
         case 'venues': case 'remoteAccess': return installationScreen(app);
         case 'staffHistory': return html`<div class="staff-history">${staffHistoryScreen(app)}</div>`;
         case 'billing': return billingScreen(app);

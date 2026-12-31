@@ -145,6 +145,7 @@ for (const locale of ['en', 'es'] as const) test(locale + ': skip navigation and
     const {backgroundColor, borderRadius, boxShadow} = getComputedStyle(element);
     return {backgroundColor, borderRadius, boxShadow};
   };
+  await page.getByRole('tab', {name: c.emailAlerts}).click();
   const language=page.locator('#alert-language');
   const appearance=await language.evaluate(finish);
   await page.emulateMedia({forcedColors:'active'});

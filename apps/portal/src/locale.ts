@@ -361,6 +361,7 @@ const enBase = {
   remoteInvalid:"This address is not valid.",
   remoteUncertain:"We could not confirm the change.",
 
+  signInTab:'Sign-in', emailAlerts:'Email alerts',
   serviceAlerts:"Service alerts",
   alertsHelp:"Choose email alerts for venues you own.",
   alertsReceive:"Receive service alerts by email",
@@ -960,6 +961,7 @@ const esBase: typeof enBase = {
   remoteInvalid:"Esta dirección no es válida.",
   remoteUncertain:"No hemos podido confirmar el cambio.",
 
+  signInTab:'Inicio de sesión', emailAlerts:'Alertas por correo',
   serviceAlerts:"Alertas de servicio",
   alertsHelp:"Elige las alertas por correo de los locales de los que eres titular.",
   alertsReceive:"Recibir alertas de servicio por correo",
