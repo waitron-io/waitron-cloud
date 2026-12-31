@@ -48,6 +48,12 @@ Two CI jobs ([first](https://github.com/waitron-io/waitron-cloud/actions/runs/44
 after the confirmation click; a reproduced disabled-button window is fixed. If it returns, use the
 trace to see whether confirmation reached the server.
 
+[Run 53030067955](https://github.com/waitron-io/waitron-cloud/actions/runs/53030067955/job/164204202847)
+timed out waiting for Sign in in English, dark theme, at 1280 px. Confirmation reached the server.
+The test checked the successful response and dropped it deliberately
+(`apps/portal/test/account-security-browser.test.ts:101–106`). The trace ends with a session
+request at 429 ms. Check where that read stopped if this happens again.
+
 ## Sign-out and session revocation
 
 Returning to Account or first opening Venues could leave a button enabled until the session check
