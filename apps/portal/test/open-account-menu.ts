@@ -17,3 +17,8 @@ export async function openAccountSettings(page: Page, c: Copy) {
 export async function openAccountMenu(page: Page) {
   await page.locator('header button[popovertarget="account-menu"]').click();
 }
+
+export async function openBusiness(page: Page, c: Copy) {
+  await openNavigation(page, c);
+  await page.locator('#account-nav a[href="/account/business"]').click();
+}

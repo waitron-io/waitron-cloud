@@ -1,4 +1,4 @@
-import {openAccountMenu, openAccountSettings} from './open-account-menu.ts';
+import {openAccountMenu, openAccountSettings, openBusiness} from './open-account-menu.ts';
 import {prepareBrowserActionWindow} from './fixtures.ts';
 import assert from 'node:assert/strict';
 import {createHmac,randomUUID} from 'node:crypto';
@@ -389,10 +389,14 @@ test('removing a passkey cancels a transfer on the server, and the page and the 
   const sent = await f.db.pool.query(`INSERT INTO owner_transfers(id,organisation_id,sender_id,recipient_id,sender_email,recipient_email,recipient_needs_enrolment,locale)
     VALUES($1,$2,$3,$4,$5,$6,false,'en')`, [randomUUID(), owner.organisationId, id, next.accountId, owner.email, next.email]); assert.equal(sent.rowCount, 1);
   const states = async () => (await f.db.pool.query('SELECT state FROM owner_transfers WHERE sender_id=$1', [id])).rows.map(row => row.state);
-  await go(); await section.getByText(c.transferPending, {exact: true}).waitFor();
+  await go(); await openBusiness(page, c); await section.getByText(c.transferPending, {exact: true}).waitFor();
+  await openAccountSettings(page, c);
   assert.deepEqual(await ask(1), [signIn.en.others, signIn.en.transfer]); assert.deepEqual(await states(), ['pending']);
   await confirm(); assert.deepEqual(await states(), ['cancelled']);
+  await openBusiness(page, c);
+  await page.getByText(c.transferHistory, {exact: true}).click();
   await section.getByText(c.transferCancelled, {exact: true}).waitFor(); assert.equal(await section.getByText(c.transferPending, {exact: true}).count(), 0);
+  await openAccountSettings(page, c);
   await prepareBrowserActionWindow(f, context); assert.deepEqual(await ask(1), [signIn.en.others]); await windowButton(page, c.billingBackupCancel).click(); await dialog.waitFor({state: 'detached'});
 }));
 
@@ -504,6 +508,8 @@ test('Try again shows the cancelled transfer after a lost removal and list reply
     page.on("request", request => reads.push(new URL(request.url()).pathname));
     await page.locator('.passkeys').getByRole('button', {name: c.retry}).click();
     await page.getByText(c.passkeyRemoved, {exact: true}).waitFor();
+    await openBusiness(page, c);
+    await page.getByText(c.transferHistory, {exact: true}).click();
     await page.locator('#owner-transfer-section').getByText(c.transferCancelled, {exact: true}).waitFor();
     assert.ok(reads.includes("/api/account/session"));
     assert.equal(writes.length, 1);

@@ -1,3 +1,4 @@
+import {openBusiness} from './open-account-menu.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import assert from 'node:assert/strict';
 import {mkdir, readFile} from 'node:fs/promises';
@@ -76,7 +77,6 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await section.getByRole('button', {name: c.wait, exact: true}).isDisabled(), true);
       release();
       if (outcome === 'new-key') {
-        await page.locator('#owner-transfer-section').getByText(c.transferCancelled, {exact: true}).waitFor();
         await section.getByRole('status').getByText(c.passkeyAdded, {exact: true}).waitFor();
         assert.equal(await rows.count(), 2, 'the successful list retains both the existing and new keys');
         assert.equal(await rows.nth(1).getByText(dates[locale][1]!, {exact: false}).count(), 1);
@@ -97,6 +97,11 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       if (process.env.PASSKEY_ENROLLMENT_RECEIPT_DIR) {
         await mkdir(process.env.PASSKEY_ENROLLMENT_RECEIPT_DIR, {recursive: true});
         await section.screenshot({path: `${process.env.PASSKEY_ENROLLMENT_RECEIPT_DIR}/${outcome}-${locale}-${theme}-${width}.png`});
+      }
+      if (outcome === 'new-key') {
+        await openBusiness(page, c);
+        await page.getByText(c.transferHistory, {exact: true}).click();
+        await page.locator('#owner-transfer-section').getByText(c.transferCancelled, {exact: true}).waitFor();
       }
     } finally {release(); await browser.close();}
   });
