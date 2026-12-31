@@ -54,6 +54,13 @@ test('existing-account handover completes in both languages, themes and widths',
    await question.getByRole("button",{name:c.send,exact:true}).click();
    await question.waitFor({state:'detached'});
    assert.equal(sent.length,1);
+   await page.locator('#owner-transfer-heading:focus').waitFor();
+   const cancel=page.getByRole('button',{name:copy.transferCancel,exact:true});
+   await cancel.waitFor();
+   assert.ok(await transfer.isDisabled());
+   await page.reload();
+   await cancel.waitFor();
+   assert.ok(await transfer.isDisabled());
    await openBusiness(page,copy);
    const outgoing=page.locator('#owner-transfer-section');await outgoing.getByText(c.pending,{exact:true}).waitFor();await outgoing.getByText(recipient.email,{exact:true}).waitFor();
    assert.deepEqual(await outgoing.locator('dt').allTextContents(),locale==='en'?['To','Status','Expires']:['Para','Estado','Caduca']);

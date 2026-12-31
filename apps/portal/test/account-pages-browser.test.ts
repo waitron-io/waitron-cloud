@@ -250,7 +250,8 @@ test('Business transfers only the selected group and Enter cannot send it', asyn
   assert.equal(await address.inputValue(), '');
   await page.keyboard.press('Escape');
   await page.goto(origin + '/account/business/' + bar.venueId);
-  await page.getByRole('button', {name: 'Transfer all businesses'}).click();
+  await page.getByRole('button', {name: 'Transfer 2 businesses', exact: true}).click();
+  await page.getByRole('dialog', {name: 'Transfer 2 businesses'}).waitFor();
   assert.equal(await address.inputValue(), '');
   await address.fill('new@example.test');
   await address.press('Enter');
@@ -263,6 +264,20 @@ test('Business transfers only the selected group and Enter cannot send it', asyn
   await page.keyboard.press('Enter');
   await dialog.waitFor({state: 'hidden'});
   assert.ok(!calls.includes('/owner-transfers/create'));
+  await page.route('**/api/account/owner-transfers', route => route.fulfill({json: {organisations, offers: [
+    {...pastTransfer, state: 'pending', expiresAt: '2099-01-01T10:00:00Z', businessNames: ['Market SL','Olive SL']},
+  ]}}));
+  await page.reload();
+  const cancel = page.getByRole('button', {name: 'Cancel transfer', exact: true});
+  await cancel.waitFor();
+  await page.locator('#owner-transfer-section').getByText(/2099/).waitFor();
+  assert.ok(await page.getByRole('button', {name: 'Transfer 2 businesses', exact: true}).isDisabled());
+  await page.goto(origin + '/account/business/' + other);
+  await single.waitFor();
+  assert.ok(await single.isEnabled());
+  assert.equal(await cancel.count(), 0);
+  await page.goto(origin + '/account/business/' + cafe.venueId);
+  await cancel.waitFor();
 });
 
 test('Business links show the selected tax number and only its venues, never a fallback for an unknown ID', async t => {

@@ -180,8 +180,9 @@ Choose **Business** or **Businesses** in the menu. Open **Account settings** fro
 The [Business page test](../apps/portal/test/account-pages-browser.test.ts) checks that you see the
 selected business’s tax number and venue link after a reload. An unknown ID opens the list.
 The same test checks that closing **Add business** discards your entries and Enter saves them.
-Open a business to transfer it. If the transfer includes other businesses, **Transfer all businesses**
-lists them and their venues before you confirm.
+Open a business to transfer it. If several businesses go together, the button shows how many
+or says **Transfer all businesses** when you hand over every business you own.
+You see their names and venues before you confirm.
 You can check the deadline of an offer you sent and cancel it on **Business** or **Businesses**.
 Open **Past transfers** there to see earlier offers, even after you transfer your last business.
 The [Connect test](../apps/portal/test/pairing-no-business-browser.test.ts) opens that window from **Connect**.

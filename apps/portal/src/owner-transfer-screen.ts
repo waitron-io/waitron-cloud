@@ -6,13 +6,15 @@ import type {PortalApp} from './app.ts';
 import {formatDate,formatDateTime,formatSentenceDate,formatSentenceMinute} from './dates.ts';
 import {offeredNames} from './owner-transfer-types.ts';
 import {translationReadError} from './installation-screen.ts';
-function sentAndPastTransfers(app:PortalApp){
+function sentAndPastTransfers(app:PortalApp,organisationId?:string){
  const t=app.transfers,c=app.copy,busy=t.pending||!!t.waiting;
  const now=Date.now();
  const offers=t.data.offers.map(offer=>({
    offer,state:offer.state==='pending'&&Date.parse(offer.expiresAt)<=now?'expired':offer.state,
  }));
- const rows=offers.filter(({offer,state})=>!offer.incoming||state!=='pending');
+ const rows=offers.filter(({offer,state})=>organisationId
+   ? !offer.incoming&&offer.organisationId===organisationId&&state==='pending'
+   : !offer.incoming||state!=='pending');
  if(!rows.length)return nothing;
  const pending=rows.filter(row=>row.state==='pending'),past=rows.filter(row=>row.state!=='pending');
  const history=html`<ul class="past-transfers">${past.map(({offer,state})=>html`<li class="installation">
@@ -62,8 +64,10 @@ function recipient(app:PortalApp){
 export function transferBusiness(app:PortalApp,id:string,choice?:string){
  const t=app.transfers,c=app.copy;
  if(!t.data.organisations.some(o=>o.id===id))return nothing;
- const group=app.businesses.data!.businesses.filter(b=>b.organisationId===id);
- const heading=group.length>1?c.transferAll:c.transferOne;
+ const businesses=app.businesses.data!.businesses;
+ const count=businesses.filter(b=>b.organisationId===id).length;
+ const heading=count===1?c.transferOne:count===businesses.length?c.transferAll:c.transferSeveral.replace('{count}',String(count));
+ const sent=t.data.offers.some(o=>!o.incoming&&o.organisationId===id&&o.state==='pending'&&Date.parse(o.expiresAt)>Date.now());
  const busy=t.pending||!!t.waiting;
  const close=()=>{
   app.enteringRecipient=false;
@@ -71,7 +75,7 @@ export function transferBusiness(app:PortalApp,id:string,choice?:string){
   app.draw();
   void focusControl(app.root,'#transfer-business');
  };
- return html`<wt-button id="transfer-business" .disabled=${busy} @click=${()=>{
+ return html`<wt-button id="transfer-business" .disabled=${busy||sent} @click=${()=>{
   t.organisationId=id;t.email='';t.emailError=undefined;
   app.enteringRecipient=true;
   app.draw();
@@ -90,9 +94,9 @@ export function transferBusiness(app:PortalApp,id:string,choice?:string){
 
 export function ownerTransferScreen(app:PortalApp){
  const t=app.transfers,c=app.copy,busy=t.pending||!!t.waiting;
- if(app.place?.businessId)return nothing;
+ const selected=app.businesses.data?.businesses.find(b=>b.id===app.place?.businessId);
  const error=t.error??(app.businesses.data?app.businesses.readError:undefined);
- const sentAndPast=sentAndPastTransfers(app);
+ const sentAndPast=sentAndPastTransfers(app,selected?.organisationId);
  if(!error&&sentAndPast===nothing)return nothing;
  return html`<section id="owner-transfer-section" aria-labelledby="owner-transfer-heading"><div class="transfer-heading"><h2 id="owner-transfer-heading" tabindex="-1">${c.transferTitle}</h2>
   <wt-form-actions class="in-place" .error=${error?c[error]:''}>

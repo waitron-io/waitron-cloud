@@ -88,7 +88,9 @@ and no tax ID, enter its existing legal name and its tax ID to fill the gap.
 
 When someone else takes over your business, open **Business**. If you see
 **Businesses**, choose the business from the list. Choose **Transfer business**
-or **Transfer all businesses** if several businesses go together.
+for a single business. If several go together, the button tells you how many.
+For example, if you own three and two go together, choose **Transfer 2 businesses**.
+You see **Transfer all businesses** when all three go together.
 
 Enter the recipient’s email and press **Continue**. Check the address and
 every business and venue in the window. You lose access to all of them when
