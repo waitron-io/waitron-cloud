@@ -582,7 +582,7 @@ test('the password eye resets on a new visit even if the field was empty', async
 
 test('a late alert refusal leaves the keyboard in the transfer address', async () => {
   const replies: Replies = transferAccount();
-  const page = await open('/account/settings', 'en', replies);
+  const page = await open('/account/settings/alerts', 'en', replies);
   try {
     const load = page.getByRole('button', {name: translations.en.alertsLoad});
     const row = page.locator('wt-form-actions').filter({has: load});
@@ -590,6 +590,7 @@ test('a late alert refusal leaves the keyboard in the transfer address', async (
     const wait = held();
     replies['/alerts'] = wait.reply;
     await Promise.all([page.waitForRequest('**/api/account/alerts'), load.click()]);
+    await press(page, translations.en.close);
     await openBusiness(page, translations.en);
     await page.locator('#transfer-business').click();
     const field = page.locator('input[name=ownerTransferEmail]');

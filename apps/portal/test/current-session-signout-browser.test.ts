@@ -1,4 +1,4 @@
-import {openAccountMenu, openNavigation} from './open-account-menu.ts';
+import {openAccountMenu, openBusiness, openNavigation} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {mkdir, readFile} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -17,14 +17,14 @@ const current = {id: '12345678-1234-4234-8234-123456789abc', createdAt: '2026-09
   lastUsedAt: '2026-09-26T00:20:00Z', expiresAt: '2099-01-01T00:00:00Z', current: true};
 const other = {...current, id: '22345678-1234-4234-8234-123456789abc', current: false};
 type Scenario = 'body-refusal' | 'current' | 'lost-reply' | 'other' | 'stale-revoke' | 'passive' | 'expired' | 'logout' | 'recheck-expired' | 'navigate-away' | 'single-navigation' | 'navigate-signup' | 'rejected-revoke' | 'passive-list' | 'recheck-unavailable' | 'new-session' | 'navigate-protected';
-type Readiness = 'account sign-out' | 'session revoke' | 'venues sign-out';
+type Readiness = 'business sign-out' | 'session revoke' | 'venues sign-out';
 
 for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'] as const) for (const width of [390, 1280]) {
   const scenarios: Scenario[] = theme === 'light' && width === 390
     ? ['body-refusal', 'current', 'lost-reply', 'other', 'stale-revoke', 'passive', 'expired', 'logout', 'recheck-expired', 'navigate-away', 'single-navigation', 'navigate-signup', 'rejected-revoke', 'passive-list', 'recheck-unavailable', 'new-session', 'navigate-protected'] : ['current', 'body-refusal'];
   for (const scenario of scenarios) sessionSignoutCase(locale, theme, width, scenario);
 }
-for (const readiness of ['account sign-out', 'session revoke', 'venues sign-out'] as const) {
+for (const readiness of ['business sign-out', 'session revoke', 'venues sign-out'] as const) {
   sessionSignoutCase('en', 'light', 390, readiness === 'session revoke' ? 'other' : 'logout', readiness);
 }
 
@@ -79,11 +79,15 @@ function sessionSignoutCase(locale: 'en' | 'es', theme: 'light' | 'dark', width:
         }
         if (path === '/logout') { ended = true; return route.fulfill({status: 204}); }
         if (path === '/sessions') {
-          if (holdEntry && !onVenues) await entryList;
+          if (holdEntry && readiness === 'session revoke') await entryList;
           return ended ? anonymous() : route.fulfill({json: {sessions: revoked ? [current] : [current, other]}});
         }
         if (path === '/passkeys') return route.fulfill({json: {passkeys: []}});
         if (path === '/installations') return route.fulfill({json: {installations: []}});
+        if (path === '/businesses') {
+          if (holdEntry && readiness === 'business sign-out') await entryList;
+          return route.fulfill({json: {organisations: [], businesses: [], canStartOrganisation: true, countryCode: 'ES'}});
+        }
         if (path === '/owner-transfers') {
           if (holdEntry && readiness === 'venues sign-out') await entryList;
           return route.fulfill({json: {organisations: [], offers: []}});
@@ -103,25 +107,31 @@ function sessionSignoutCase(locale: 'en' | 'es', theme: 'light' | 'dark', width:
         await activity;
         const venues = page.getByRole('link', {name: c.venueTitle, exact: true});
         const signOut = page.getByRole('button', {name: c.signout, exact: true});
-        if (!onVenues) {
-          await openNavigation(page, c);
-          await venues.click();
-          await page.getByRole('heading', {level: 1, name: c.connect, exact: true}).waitFor();
-          await openAccountMenu(page);
-          await signOut.click({trial: true});
-          await page.keyboard.press('Escape');
-        }
+        await page.getByRole('button', {name: c.close, exact: true}).click();
+        await page.getByRole('heading', {level: 1, name: c.connect, exact: true}).waitFor();
+        if (onVenues) await openBusiness(page, c);
+        await openAccountMenu(page);
+        await signOut.click({trial: true});
+        await page.keyboard.press('Escape');
         holdEntry = true;
         const check = page.waitForRequest('**/api/account/session');
-        if (onVenues) await openNavigation(page, c); else await openAccountMenu(page);
-        await (onVenues ? venues : page.getByRole('link', {name: c.accountSettings, exact: true})).click();
+        if (onVenues) {
+          await openNavigation(page, c);
+          await venues.click();
+        } else if (readiness === 'business sign-out') await openBusiness(page, c);
+        else {
+          await openAccountMenu(page);
+          await page.getByRole('link', {name: c.accountSettings, exact: true}).click();
+          await page.locator('.sessions summary').click();
+        }
         await check;
-        if (!onVenues) await page.locator('.sessions summary').click();
         if (readiness !== 'session revoke') await openAccountMenu(page);
         const button = readiness === 'session revoke'
           ? page.getByRole('button', {name: `${c.signout} · ${c.deviceUnknown}`, exact: true}) : signOut;
         await button.evaluate(element => element.scrollIntoView({block: 'center'}));
         assert.equal(await button.isDisabled(), true, 'disabled while the route session check is held');
+        const menuSignOut = page.locator('#account-menu wt-button').filter({hasText: c.signout}).locator('button');
+        if (readiness === 'session revoke') assert.ok(await menuSignOut.isDisabled());
         const point = await button.evaluate(element => {
           const box = element.getBoundingClientRect();
           const x = box.x + box.width / 2;
@@ -133,14 +143,16 @@ function sessionSignoutCase(locale: 'en' | 'es', theme: 'light' | 'dark', width:
         assert.ok(point.reachesButton, 'the pointer reaches the intended control');
         await page.mouse.move(point.x, point.y);
         await page.mouse.down();
-        const followUp = onVenues ? 'owner-transfers' : 'sessions';
+        const followUp = onVenues ? 'owner-transfers' : readiness === 'business sign-out' ? 'businesses' : 'sessions';
         const list = page.waitForRequest(`**/api/account/${followUp}`);
         releaseEntryCheck();
         await list;
         assert.equal(await button.isDisabled(), true, 'disabled while the follow-up read is held');
+        if (readiness === 'session revoke') assert.ok(await menuSignOut.isDisabled());
         await page.mouse.up();
         releaseEntryList();
         await button.click({trial: true});
+        if (readiness === 'session revoke') assert.ok(await menuSignOut.isEnabled());
         assert.deepEqual(writes, [], 'pressing while the control was disabled sent no write');
         await button.click();
       } else if (scenario === 'passive' || scenario === 'expired' || scenario === 'passive-list') {
@@ -151,6 +163,7 @@ function sessionSignoutCase(locale: 'en' | 'es', theme: 'light' | 'dark', width:
           else await app.session.check();
         }, scenario);
       } else if (scenario === 'logout') {
+        await page.getByRole('button', {name: c.close, exact: true}).click();
         await openAccountMenu(page);
         await page.getByRole('button', {name: c.signout, exact: true}).click();
       } else {
