@@ -71,6 +71,7 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
     const inputs = form.querySelectorAll<WtInput>('wt-input');
     for (const input of inputs) body[input.name] = input.value;
     if (!await controller.request(body)) {
+      if (!controller.data) app.addingBusiness = false;
       focusError();
       return;
     }
