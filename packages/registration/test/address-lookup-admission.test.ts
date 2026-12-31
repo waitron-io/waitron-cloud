@@ -181,7 +181,8 @@ test('paid validation caps are enforced per venue even when two venues share an 
 
 test('without a billing business only address lookup gets the free admission path',async()=>{
  const f=await venueServiceFixture();try{
-  const organisationId=f.scope.organisationId,businessId=randomUUID(),venueId=randomUUID(),installationId=randomUUID();
+  const organisationId=randomUUID(),businessId=randomUUID(),venueId=randomUUID(),installationId=randomUUID();
+  await f.pool.query('INSERT INTO organisations(id) VALUES($1)',[organisationId]);
   await f.pool.query('INSERT INTO legal_businesses(id,organisation_id) VALUES($1,$2)',[businessId,organisationId]);
   await f.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",[venueId,organisationId,businessId]);
   await f.pool.query('INSERT INTO installations(id,venue_id,public_key) VALUES($1,$2,$3)',[installationId,venueId,installationId]);

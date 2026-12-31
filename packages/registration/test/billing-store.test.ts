@@ -15,10 +15,10 @@ async function fixture(){
  try{
   await admin.query(`CREATE SCHEMA ${schema}`);await migrate(pool);
   const scope={organisationId:randomUUID(),legalBusinessId:randomUUID()};
-  const other={organisationId:scope.organisationId,legalBusinessId:randomUUID()};
+  const other={organisationId:randomUUID(),legalBusinessId:randomUUID()};
   const foreign={organisationId:randomUUID(),legalBusinessId:randomUUID()};
-  await pool.query('INSERT INTO organisations(id) VALUES($1),($2)',[scope.organisationId,foreign.organisationId]);
-  await pool.query('INSERT INTO legal_businesses(id,organisation_id) VALUES($1,$2),($3,$2),($4,$5)',[scope.legalBusinessId,scope.organisationId,other.legalBusinessId,foreign.legalBusinessId,foreign.organisationId]);
+  await pool.query('INSERT INTO organisations(id) VALUES($1),($2),($3)',[scope.organisationId,other.organisationId,foreign.organisationId]);
+  await pool.query('INSERT INTO legal_businesses(id,organisation_id) VALUES($1,$2),($3,$4),($5,$6)',[scope.legalBusinessId,scope.organisationId,other.legalBusinessId,other.organisationId,foreign.legalBusinessId,foreign.organisationId]);
   const api=await import(new URL('../src/index.ts',import.meta.url).href);
   assert.equal(typeof api.BillingStore,'function','business events need a scoped atomic billing store');
   return {schema,admin,pool,second,scope,other,foreign,store:new api.BillingStore(pool),otherStore:new api.BillingStore(second),

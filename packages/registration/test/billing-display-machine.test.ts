@@ -24,11 +24,10 @@ async function fixture(){
  const pool=new Pool(config),second=new Pool(config);
  try{
   await admin.query(`CREATE SCHEMA ${schema}`);await migrate(pool);
-  const scopes=[{organisationId:randomUUID(),legalBusinessId:randomUUID()}];
-  scopes.push({organisationId:scopes[0]!.organisationId,legalBusinessId:randomUUID()},{organisationId:randomUUID(),legalBusinessId:randomUUID()});
-  await pool.query('INSERT INTO organisations(id) VALUES($1),($2)',[scopes[0]!.organisationId,scopes[2]!.organisationId]);
+  const scopes=Array.from({length:3},()=>({organisationId:randomUUID(),legalBusinessId:randomUUID()}));
   const targets=[];
   for(const scope of scopes){
+   await pool.query('INSERT INTO organisations(id) VALUES($1)',[scope.organisationId]);
    await pool.query('INSERT INTO legal_businesses(id,organisation_id) VALUES($1,$2)',[scope.legalBusinessId,scope.organisationId]);
    for(let i=0;i<(scope===scopes[0]?2:1);i++){
     const key=generateKeyPairSync('ed25519'),publicKey=key.publicKey.export({type:'spki',format:'der'}).toString('base64url');
@@ -157,7 +156,7 @@ test('billing display rechecks revocation after waiting',async t=>{
 });
 test('billing display rechecks key and venue scope after waiting',async t=>{
  const f=await fixture();try{frozenClock(t);const target=f.targets[0]!;
-  await blockedRead(f,target,async blocker=>{await blocker.query('UPDATE venues SET legal_business_id=$2 WHERE id=$1',[target.venueId,f.scopes[1]!.legalBusinessId]);},async pending=>{await assert.rejects(pending,{code:'invalid_proof'});});
+  await blockedRead(f,target,async blocker=>{await blocker.query('UPDATE venues SET legal_business_id=$2,organisation_id=$3 WHERE id=$1',[target.venueId,f.scopes[1]!.legalBusinessId,f.scopes[1]!.organisationId]);},async pending=>{await assert.rejects(pending,{code:'invalid_proof'});});
  }finally{await f.close();}
 });
 test('billing display rejects a proof that expires while queued',async t=>{

@@ -19,9 +19,9 @@ async function fixture(){
  try{
   await admin.query(`CREATE SCHEMA ${schema}`);await migrate(pool);
   const scope={organisationId:randomUUID(),legalBusinessId:randomUUID()};
-  const other={organisationId:scope.organisationId,legalBusinessId:randomUUID()};
+  const other={organisationId:randomUUID(),legalBusinessId:randomUUID()};
   const foreign={organisationId:randomUUID(),legalBusinessId:randomUUID()};
-  await pool.query('INSERT INTO organisations(id) VALUES($1),($2)',[scope.organisationId,foreign.organisationId]);
+  await pool.query('INSERT INTO organisations(id) VALUES($1),($2),($3)',[scope.organisationId,other.organisationId,foreign.organisationId]);
   const api=await import(new URL('../src/index.ts',import.meta.url).href);
   const store=new api.BillingStore(pool),otherStore=new api.BillingStore(second),prices=new api.BillingPriceStore(pool);
   const venues=[randomUUID(),randomUUID()].sort(),otherVenue=randomUUID(),foreignVenue=randomUUID();

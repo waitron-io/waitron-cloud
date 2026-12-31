@@ -23,9 +23,9 @@ export async function venueServiceFixture(template?:string){
  try{
   await migrate(pool);
   const scope={organisationId:randomUUID(),legalBusinessId:randomUUID()};
-  const other={organisationId:scope.organisationId,legalBusinessId:randomUUID()};
+  const other={organisationId:randomUUID(),legalBusinessId:randomUUID()};
   const foreign={organisationId:randomUUID(),legalBusinessId:randomUUID()};
-  await pool.query('INSERT INTO organisations(id) VALUES($1),($2)',[scope.organisationId,foreign.organisationId]);
+  await pool.query('INSERT INTO organisations(id) VALUES($1),($2),($3)',[scope.organisationId,other.organisationId,foreign.organisationId]);
   for(const s of [scope,other,foreign])await pool.query('INSERT INTO legal_businesses(id,organisation_id) VALUES($1,$2)',[s.legalBusinessId,s.organisationId]);
   const venues=[randomUUID(),randomUUID()].sort(),otherVenue=randomUUID(),foreignVenue=randomUUID(),production=randomUUID();
   for(const [s,id,environment] of [[scope,venues[0],'test'],[scope,venues[1],'test'],[other,otherVenue,'test'],[foreign,foreignVenue,'test'],[scope,production,'production']] as const){

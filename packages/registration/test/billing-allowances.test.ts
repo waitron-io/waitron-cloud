@@ -32,6 +32,7 @@ async function fixture(){
    await f.pool.query("INSERT INTO cloud_credentials(account_id,email,email_verified_at) VALUES($1,$2,clock_timestamp())",[id,id+'@allowance.invalid']);
    await f.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner) VALUES($1,$2,$3)',[id,org,id!==otherAccount]);
   }
+  await f.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner) VALUES($1,$2,true)',[accountId,f.other.organisationId]);
   const config=new methods.AllowanceConfigStore(f.pool);
   const installation=async(venueId:string)=>(await f.pool.query('SELECT id FROM installations WHERE venue_id=$1 AND revoked_at IS NULL',[venueId])).rows[0].id as string;
   const input:Input={accountId,venueId:f.venues[0]!,installationId:await installation(f.venues[0]!),service:'address_lookup',operationId:randomUUID(),binding:'fixed-request-body',units:1n};
