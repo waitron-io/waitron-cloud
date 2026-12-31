@@ -1,4 +1,4 @@
-import {retrySecurityRead} from './page-parts.ts';
+import {factRow,retrySecurityRead} from './page-parts.ts';
 import {html,nothing} from 'lit';
 import {ref} from 'lit/directives/ref.js';
 import QRCode from 'qrcode';
@@ -47,6 +47,18 @@ export function factorQrCode(app:PortalApp){const f=app.authenticator;
 export function confirmationField(app:PortalApp,label:string){const c=app.copy,f=app.authenticator;
   return html`<wt-input name="factorConfirmation" .error=${f.requiredField==='confirmation'&&f.error?c[f.error]:''} .label=${label} .value=${f.confirmation} .autocomplete=${'one-time-code'} .disabled=${f.pending} .required=${app.connect.active} .inputMode=${app.connect.active?'numeric':''}
     @wt-change=${(e:CustomEvent<{value:string}>)=>{f.confirmation=e.detail.value;clearRequired(app,'confirmation',f.confirmation);}}></wt-input>`;}
+function recoveryRow(app: PortalApp) {
+  const c = app.copy, f = app.authenticator;
+  const passkeyOnly = !f.status?.active && f.loaded && app.passkeys.passkeys.length > 0;
+  if (app.enrollmentPage || (!f.status?.active && !passkeyOnly)) return nothing;
+  const replace = passkeyOnly || (f.status?.available && !f.enrolment)
+    ? html`<wt-button .disabled=${f.pending || !!f.waiting || (passkeyOnly && app.passkeys.pending)} .loading=${f.pending}
+        @click=${(event: Event) => app.askFactor('regenerate', passkeyOnly, event.currentTarget as HTMLElement)}>${c.factorRegenerate}</wt-button>`
+    : nothing;
+  return html`${passkeyOnly ? html`<p class="help">${c.accountRecoveryHelp}</p>` : nothing}
+    ${factRow(app, undefined, c.factorRemaining, false, f.status?.recoveryCodesRemaining ?? 0, undefined, replace)}`;
+}
+
 export function authenticatorAccountScreen(app:PortalApp){const c=app.copy,f=app.authenticator;
   const setupError=f.setupFailed&&f.error&&!f.requiredField&&f.loaded&&f.status?.available
     ?f.error==='forbidden'?c.staffHistoryUnverified:c[f.error]:'';
@@ -55,13 +67,13 @@ export function authenticatorAccountScreen(app:PortalApp){const c=app.copy,f=app
     ?f.error==='forbidden'?c.staffHistoryUnverified:c[f.error]:'';
   const button=(label:string,action:'begin'|'activate'|'regenerate'|'remove'|'cancel')=>html`<wt-button slot=${action==='cancel'?'cancel':nothing} id=${action==='begin'&&!f.status?.active?'factor-enable':nothing} .disabled=${f.pending||!!f.waiting} .loading=${f.pending}
     @click=${(event:Event)=>{if(action==='begin'||action==='regenerate'||action==='remove')app.askFactor(action,false,event.currentTarget as HTMLElement);else void app.manageFactor(action);}}>${label}</wt-button>`;
-  const actions=html`<div class="factor-actions">${button(c.factorReplace,'begin')}${button(c.factorRegenerate,'regenerate')}${button(c.factorRemove,'remove')}</div>`;
+  const actions=html`<div class="factor-actions">${button(c.factorReplace,'begin')}${app.enrollmentPage?button(c.factorRegenerate,'regenerate'):nothing}${button(c.factorRemove,'remove')}</div>`;
   return html`<section class="authenticator" aria-labelledby="authenticator-heading"><h3 id="authenticator-heading">${c.factorTitle}</h3>
     <p>${c.factorIntro}</p>
     ${check?html`<wt-form-actions class="in-place" .stacked=${app.phoneLayout.matches} .error=${reason}>
       <wt-button .disabled=${f.pending||!!f.waiting} @click=${()=>{void app.manageFactor('refresh');}}>${c.factorRefresh}</wt-button>
     </wt-form-actions>`:reason?html`<p role="alert" tabindex="-1">${reason}</p>`:nothing}
-    ${f.status?html`<p>${f.status.active?c.factorOn:c.factorOff}</p>${f.status.active?html`<p>${c.factorRemaining} ${f.status.recoveryCodesRemaining}</p>`:nothing}`:nothing}
+    ${f.status?html`<p>${f.status.active?c.factorOn:c.factorOff}</p>${app.enrollmentPage&&f.status.active?html`<p>${c.factorRemaining} ${f.status.recoveryCodesRemaining}</p>`:nothing}`:nothing}
     ${!f.loaded?retrySecurityRead(c,f):nothing}
     ${f.status?.available?html`<p class="help">${c.factorSessions}</p><p class="help">${c.factorRecoveryHelp}</p>
       ${f.enrolment?html`<p>${c.factorScan}</p>${appStoreLinks(c)}${factorQrCode(app)}<code class="factor-secret">${f.enrolment.secret}</code><p class="help">${c.factorConfirmHelp}</p>`:nothing}
@@ -71,5 +83,6 @@ export function authenticatorAccountScreen(app:PortalApp){const c=app.copy,f=app
         :!f.status.active?html`<wt-form-actions class="in-place" .error=${setupError}>${button(c.factorEnable,'begin')}</wt-form-actions>`
         :setupError?html`<wt-form-actions class="in-place" .error=${setupError}>${actions}</wt-form-actions>`:actions}`
       :f.loaded?html`<p role="status">${c.factorUnavailable}</p>${f.enrolment?button(c.factorCancel,'cancel'):nothing}`:nothing}
+    ${recoveryRow(app)}
     </section>`;
 }

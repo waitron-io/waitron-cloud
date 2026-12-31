@@ -1,3 +1,4 @@
+import {windowButton} from './action-window-button.ts';
 import {openVenueSection} from './open-venue-section.ts';
 import {addVirtualAuthenticator} from './fixtures.ts';
 import {openAccountMenu} from './open-account-menu.ts';
@@ -125,6 +126,23 @@ test('secondary account controls start collapsed and remain available', async t 
   await credentials.waitFor();
   await security.locator('summary').filter({hasText: 'Signed-in devices'}).click();
   await sessions.waitFor();
+});
+
+test('an active authenticator and a passkey share one recovery count and replacement action', async t => {
+  const {page} = await account(t);
+  await page.route('**/api/account/authenticator', route => route.fulfill({json: {
+    active: true, version: 1, recoveryCodesRemaining: 7, available: true,
+  }}));
+  await page.route('**/api/account/passkeys', route => route.fulfill({json: {
+    passkeys: [{id: first, createdAt: '2026-10-24T12:00:00Z', lastUsedAt: null}],
+  }}));
+  await page.goto(origin + '/account/settings');
+  await page.locator('.passkey-list li').waitFor();
+  const replace = page.getByRole('button', {name: 'New recovery codes', exact: true});
+  await replace.waitFor();
+  assert.equal(await page.locator('.venue-fact').filter({has: replace}).getByText('Unused recovery codes: 7', {exact: true}).count(), 1);
+  await replace.click();
+  await windowButton(page, 'Replace codes').waitFor();
 });
 
 test('Account settings is in the person menu only', async t => {

@@ -222,6 +222,9 @@ Open, from the
   You can switch with the arrow keys and reload on the selected tab.
   The [passkey list test](../apps/portal/test/passkey-retained-list-browser.test.ts) checks that
   **Remove** sits beside the key on a phone and that you see the local time for a key used today.
+  You see how many recovery codes you have left beside **New recovery codes**. The
+  [passkey test](../apps/portal/test/passkey-remove-password-browser.test.ts) checks that you see
+  a failed identity check in the confirmation window when you try to add codes.
   Settings still needs the account window and its other actions.
 - Reloading the sign-in page, or leaving it for sign-up or a password reset, loses the page you opened
   and ends on the first page. Signing in from another tab leaves the first tab on the sign-in page.
