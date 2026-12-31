@@ -99,16 +99,19 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    assert.equal(await panel.getByText(c.remoteLan,{exact:true}).count(),0);
    assert.equal(await panel.getByText(c.remotePrivacy).count(),0);
    assert.deepEqual(await panel.locator('.fact-label').allInnerTexts(),[locale==='en'?'Address in use':'Dirección en uso'],'one address stands there once');
-   const field=panel.getByRole('textbox',{name:locale==='en'?'Address on your domain':'Dirección en tu dominio',exact:true});
-   const example=panel.getByText(locale==='en'?'For example menu.your-cafe.es, not your-cafe.es.':'Por ejemplo carta.tu-cafe.es, no tu-cafe.es.',{exact:true});
+   await page.evaluate(axe.source);
+   assert.deepEqual(await page.evaluate(async()=>(await window.axe.run('.remote-setup')).violations.map(v=>v.id)),[]);
+   await panel.getByRole('button',{name:c.remoteCustom,exact:true}).click();
+   const dialog=page.locator('wt-modal.action-window');
+   const field=dialog.getByRole('textbox',{name:locale==='en'?'Address on your domain':'Dirección en tu dominio',exact:true});
+   const example=dialog.getByText(locale==='en'?'For example menu.your-cafe.es, not your-cafe.es.':'Por ejemplo carta.tu-cafe.es, no tu-cafe.es.',{exact:true});
    const readable=async()=>((await example.boundingBox())?.height??0)>10;
    assert.equal(await readable(),true,'the example is there to read, not only for a screen reader');
    await field.fill('https://menu.cafe.example/');await field.press('Enter');
-   await panel.getByText(c.remoteInvalid,{exact:true}).waitFor();
+   await dialog.getByText(c.remoteInvalid,{exact:true}).waitFor();
    assert.equal(await readable(),true,'the example stays beside a refused address');
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-   await page.evaluate(axe.source);
-   assert.deepEqual(await page.evaluate(async()=>(await window.axe.run('.remote-setup')).violations.map(v=>v.id)),[]);
+   assert.deepEqual(await page.evaluate(async()=>(await window.axe.run('wt-modal.action-window')).violations.map(v=>v.id)),[]);
    const receipts=process.env.REMOTE_REAL_RECEIPT_DIR;
    if(receipts){await mkdir(receipts,{recursive:true});await page.screenshot({path:`${receipts}/${locale}-${theme}-${width}.png`,fullPage:true});}
   }finally{await browser.close();}
@@ -145,12 +148,15 @@ test('a real venue changes only its guest address, also when the server names no
  try{
   delete view.changeable;
   await load('/remote-access');
-  const panel=page.locator('.remote-setup'),field=panel.getByRole('textbox',{name:'Address on your domain',exact:true});
+  const panel=page.locator('.remote-setup');
+  assert.equal(await panel.locator('wt-input[name=remoteHostname]').count(),0);
+  await panel.getByRole('button',{name:c.remoteCustom,exact:true}).click();
+  const dialog=page.locator('wt-modal.action-window'),field=dialog.getByRole('textbox',{name:'Address on your domain',exact:true});
   await field.waitFor();
   assert.equal(await panel.locator('#remote-kind').count(),0);
   assert.equal(await field.inputValue(),'');
   await field.fill('menu.cafe.example');await field.press('Enter');
-  await panel.getByRole('group',{name:'Confirm the new address',exact:true}).waitFor();
+  await dialog.getByText('CNAME',{exact:true}).waitFor();
   assert.deepEqual(dns,[{installationId:id,kind:'public',hostname:'menu.cafe.example'}]);
  }finally{await browser.close();}
 });
@@ -175,8 +181,16 @@ test('a test venue keeps both addresses, and names the one that failed',async()=
 const c=translations.en,own='menu.cafe.example';
 const focused=(button:import('playwright').Locator)=>button.evaluate(el=>el.matches(':focus'));
 
+async function addGuestDomain(page:import('playwright').Page){
+ await page.locator('.remote-setup').getByRole('button',{name:c.remoteCustom,exact:true}).click();
+ const dialog=page.locator('wt-modal.action-window');
+ await dialog.locator('wt-input[name=remoteHostname] input').fill(own);
+ await dialog.getByRole('button',{name:c.remoteReview,exact:true}).click();
+ await dialog.getByRole('button',{name:c.remoteConfirm,exact:true}).click();
+}
+
 for(const way of ['a new domain','back to the Waitron address','a failed read'] as const)test(`after ${way}, no state word shows until the venue list is as new as the change`,async()=>{
- const {browser,page,installation,view,list,load,words,button,field,panel,remote}=await portal('en');
+ const {browser,page,installation,view,list,load,words,button,panel,remote}=await portal('en');
  try{
   if(way==='back to the Waitron address'){
    view.names.public={assigned:'venue.example',current:own,recordMoved:true};installation.overview.remoteTrouble=true;
@@ -186,10 +200,10 @@ for(const way of ['a new domain','back to the Waitron address','a failed read'] 
   let release!:()=>void;list.held=new Promise(resolve=>{release=resolve;});list.fails=way==='a failed read';
   const reads=list.reads;
   if(way==='back to the Waitron address'){await button(c.addressStop.replace('{a}',own)).click();await panel.getByRole('group').getByRole('button',{name:c.addressStopConfirm,exact:true}).click();}
-  else{await field.fill(own);await button(c.remoteReview).click();await button(c.remoteConfirm).click();}
+  else{await addGuestDomain(page);}
   await panel.getByText(c.remoteSaved,{exact:true}).waitFor();
   assert.deepEqual(await words(),[],'the old state word is gone while the list is read');
-  assert.equal(await page.locator('main h1').evaluate(el=>el===document.activeElement),true);
+  assert.equal(await page.locator(way==='back to the Waitron address'?'main h1':'#remote-name-public').evaluate(el=>el===document.activeElement),true);
   installation.revision=2;delete installation.overview.remoteTrouble;Object.assign(remote,{state:'provisioning',health:'unknown'});
   release();list.held=undefined;
   await page.waitForFunction(()=>!(window as any).app.installations.pending);
@@ -224,12 +238,12 @@ test('choosing an address reads the venue list again and keeps the state word, w
 });
 
 test('a change that somebody else made meanwhile is followed too, with the keyboard on the refusal',async()=>{
- const {browser,installation,list,load,words,button,field,panel,remote}=await portal('en');
+ const {browser,page,installation,list,load,words,panel,remote}=await portal('en');
  try{
   await load('/remote-access');
   list.refused=true;installation.revision=2;Object.assign(remote,{state:'provisioning',health:'unknown'});
-  await field.fill(own);await button(c.remoteReview).click();await button(c.remoteConfirm).click();
-  const refusal=panel.getByRole('alert').filter({hasText:c.remoteConflict});
+  await addGuestDomain(page);
+  const refusal=page.locator('wt-modal.action-window').getByRole('alert').filter({hasText:c.remoteConflict});
   await panel.getByText('Setting up',{exact:true}).waitFor();
   assert.deepEqual(await words(),['Setting up']);
   assert.ok(await focused(refusal));

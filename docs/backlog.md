@@ -192,7 +192,8 @@ checks that Backups, Remote access and Venue email reopen on the same venue afte
   The [Choose name window](../apps/portal/test/remote-address-browser.test.ts) lets you check the full
   address and go back to edit it before you commit to a permanent name.
   On the guest panel, [Use your own domain](../apps/portal/test/remote-real-venue-browser.test.ts)
-  opens a window with the record to add. **Back** keeps the address for editing.
+  opens a window with the record to add, even when you cannot choose a Waitron name.
+  **Back** keeps the address for editing.
   **Continue** and **Check and use** wait while Cloud refreshes the venue list.
   If you can only remove an existing staff domain, **Stop using** names it and asks you to confirm.
   On test venues where you can change the staff address, you can
