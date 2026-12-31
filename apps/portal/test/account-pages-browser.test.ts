@@ -1411,6 +1411,9 @@ test('Refresh transfers reads names again and offers only the sets with business
   await section.locator('[role=alert]:focus').waitFor();
   const add=page.locator('#account-businesses');
   assert.equal(await add.locator('form [role=alert]').count(),0);
+  const destination=add.getByRole('combobox');
+  assert.deepEqual(await destination.locator('option:not([disabled])').allTextContents(),['Sol SL','Olive SL']);
+  await destination.selectOption(businesses[1]!.id);
   await add.locator('#business-name input').fill('Rose SL');
   assert.equal(await refusal.count(),1);
   await refresh.click();
@@ -1419,6 +1422,7 @@ test('Refresh transfers reads names again and offers only the sets with business
   await add.locator('#business-tax-number input').fill('B12345678');
   await add.getByRole('button',{name:'Add business'}).click();
   await add.locator('form [role=alert]').waitFor();
+  assert.equal(await destination.inputValue(),businesses[1]!.id);
   assert.ok(await refresh.isDisabled());
 });
 

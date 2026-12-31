@@ -3,6 +3,7 @@ import {ref} from 'lit/directives/ref.js';
 import {detailRow} from '@waitron-io/ui-core';
 import type {WtInput} from '@waitron-io/ui-core/components/wt-input';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
+import {businessLabels} from './business-labels.ts';
 import {focusRedLine} from './page-parts.ts';
 import type {PortalApp} from './app.ts';
 
@@ -11,6 +12,8 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
   const data = controller.data, busy = controller.pending || !!controller.waiting;
   if (data && !data.organisations.length && !data.canStartOrganisation) return nothing;
   const groups = data?.organisations.filter(group => group.canRegister) ?? [];
+  const labels = businessLabels(groups.map(group => data!.businesses.some(b => b.organisationId === group.id)
+    ? controller.names(group.id, app.locale, c.unnamedBusiness) : c.businessEmpty));
   const error = controller.error && (!data || !controller.readError) ? c[controller.error] : '';
   const focusError = () => {
     const section = app.root.querySelector<HTMLElement>('#account-businesses');
@@ -76,7 +79,11 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
           ${detailRow(c.businessCountry, b.countryCode ? countryNames.of(b.countryCode) : '—')}</dl></div>`)}
     ${groups.length || data?.canStartOrganisation ? html`<form class="business-choice" aria-label=${c.businessRegister} @wt-change=${edit} @keydown=${enter} @submit=${submit}>
       <h3>${c.businessRegister}</h3>
-      ${groups[0] ? html`
+      ${groups.length > 1 ? html`<label class="business-choice">${c.businessJoin}
+        <select name="organisationId" required ?disabled=${busy}>
+          <option value="" disabled selected>${c.businessChoose}</option>
+          ${groups.map((group, i) => html`<option value=${group.id}>${labels[i]}</option>`)}
+        </select></label>` : groups[0] ? html`
           <input type="hidden" name="organisationId" value=${groups[0].id}>` : nothing}
       <wt-input id="business-name" name="legalName" .label=${c.legalName} .maxlength=${200}
         autocomplete="organization" required .disabled=${busy}></wt-input>

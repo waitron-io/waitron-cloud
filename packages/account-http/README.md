@@ -155,7 +155,7 @@ portal Origin and CSRF header. Both successful responses return
 | Request | JSON body | Result |
 | --- | --- | --- |
 | GET `/businesses` | No body | 200 with your owned groups and their businesses |
-| POST `/businesses` | `{"legalName":"Café Sol SL","taxNumber":"ES-0123","countryCode":"ES","organisationId":"<optional uuid>"}` | 200 with the saved list. Supply the group ID if several can register businesses. The portal sends the first eligible ID. |
+| POST `/businesses` | `{"legalName":"Café Sol SL","taxNumber":"ES-0123","countryCode":"ES","organisationId":"<optional uuid>"}` | 200 with the saved list. Supply the group ID if several can register businesses. The portal asks you to choose when several groups qualify and sends the selected ID. |
 
 An exact retry keeps the business in its original group even if the portal
 now sends a different eligible ID.

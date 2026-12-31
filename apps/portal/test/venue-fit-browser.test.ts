@@ -170,7 +170,7 @@ test('remote addresses have room to tap', async () => {
   await page.close();
 });
 
-test('Enter registers in the first eligible group without asking for a group', async () => {
+test('Enter registers in the chosen group when several qualify', async () => {
   const {page, c} = await openScene(browser, 'account');
   const organisations = ['First', 'Second'].map((name, index) => ({
     name, id: '10000000-0000-4000-8000-00000000000' + index, canRegister: true,
@@ -186,7 +186,9 @@ test('Enter registers in the first eligible group without asking for a group', a
   const add = panel.getByRole('form', {name: c.businessRegister});
   await add.waitFor();
   assert.equal(await panel.locator('form').count(), 1);
-  assert.equal(await add.locator('select').count(), 0);
+  const choice = add.getByRole('combobox');
+  assert.deepEqual(await choice.locator('option:not([disabled])').allTextContents(),
+    ['No businesses yet · 1', 'No businesses yet · 2']);
   const name = add.getByRole('textbox', {name: c.legalName});
   await name.fill('   ');
   await name.press('Enter');
@@ -197,8 +199,11 @@ test('Enter registers in the first eligible group without asking for a group', a
   const tax = add.getByRole('textbox', {name: c.businessTaxNumber});
   await tax.fill('ES-9999');
   await tax.press('Enter');
+  assert.ok(await choice.evaluate(el => el.matches(':focus:invalid')));
+  await choice.selectOption(organisations[1]!.id);
+  await tax.press('Enter');
   await add.getByRole('status').waitFor();
-  assert.deepEqual(writes, [{organisationId: organisations[0]!.id, legalName: 'New SL', taxNumber: 'ES-9999', countryCode: 'ES'}]);
+  assert.deepEqual(writes, [{organisationId: organisations[1]!.id, legalName: 'New SL', taxNumber: 'ES-9999', countryCode: 'ES'}]);
   await page.close();
 });
 

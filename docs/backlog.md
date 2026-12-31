@@ -146,7 +146,7 @@ checks English and Spanish portal text for the retired terms “organisation” 
 The [Account browser test](../apps/portal/test/account-businesses-browser.test.ts)
 checks that you see each business’s legal name, tax ID and country and keep your entries
 if registration fails. The [keyboard checks](../apps/portal/test/venue-fit-browser.test.ts)
-cover skipping the menu and adding a business to the first eligible group with Enter.
+cover skipping the menu and adding a business with Enter after you choose which businesses it joins.
 The [Account API checks](../packages/account-http/test/account-businesses.test.ts)
 cover exact retries across groups and registration during an offer.
 The [pairing checks](../packages/account-http/test/pairing.test.ts) cover refusal
