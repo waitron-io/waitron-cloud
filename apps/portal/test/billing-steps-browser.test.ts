@@ -747,7 +747,7 @@ for(const kind of ['trial','paid','shared','debit'] as const)test('Stop paid pla
    trial:null,dueNowCents:0,connectedPrice:{currency:'EUR',netCents:1000,grossCents:1210},
    paymentMethods:{selected:'direct_debit',setup:null,lastFour:'6094'},taxProfile:{legalName:'Test business',address:'Office',taxNumber:'B12345674'},
    ...kind==='trial'?{trial:{level:'connected',startedOn:'2027-01-02',endsOn:'2027-02-01',state:'active',extended:false},lastTrialWeek:true}
-    :stopped?{stoppingOn:'2027-01-31'}:{},
+    :stopped&&!unavailable?{stoppingOn:'2027-01-31'}:{},
    ...kind==='debit'?{debitSentOn:'2027-01-01',debitLastDay:'2027-01-31',firstPayment:{state:'pending',grossCents:1210}}
     :kind==='paid'?{lastPaidDay:'2027-01-31',firstPayment:{state:'succeeded',grossCents:1210}}:finished?{stoppedLastDay:'2027-01-31',endedTrialLastDay:'2026-12-01'}:kind==='shared'?{sharedLastDay:'2027-01-31'}:{}
   }]}});
@@ -763,6 +763,7 @@ for(const kind of ['trial','paid','shared','debit'] as const)test('Stop paid pla
  await stop.click();
  await dialog.getByText(locale==='en'?/31\sJan\s2027/:/31\sene\s2027/).first().waitFor();
  if(kind==='debit')await dialog.getByText(locale==='en'?/If the bank refuses it/:/Si el banco la rechaza/).waitFor();
+ if(kind==='paid')assert.match(await dialog.innerText(),locale==='en'?/everything works until then/:/todo funciona hasta entonces/);
  if(kind==='trial')assert.match(await dialog.innerText(),locale==='en'?/you pay nothing/:/no pagas nada/);
  else assert.match(await dialog.innerText(),locale==='en'?/sales and invoices/:/ventas y facturas/);
  if(kind==='debit')assert.match(await dialog.innerText(),locale==='en'?/payment of 1\sJan\s2027 is on its way/:/pago del 1\sene\s2027 está en curso/);
@@ -792,12 +793,17 @@ for(const kind of ['trial','paid','shared','debit'] as const)test('Stop paid pla
  }
  await keep.click();await stop.waitFor();
  assert.equal(await page.evaluate(()=>document.activeElement?.tagName),'H1');
+ assert.deepEqual(writes,['stop','keep']);
  await picture('kept');
  if(kind==='debit'){
-  unavailable=true;await page.reload();await plan.waitFor();
+  await stop.click();await dialog.locator('[data-confirm]').click();await keep.waitFor();
+  unavailable=true;refuse=true;await keep.click();
+  await keep.waitFor({state:'hidden'});
   assert.equal(await stop.count(),0);
+  assert.equal(await plan.getByText(c.requestFailed,{exact:true}).count(),1);
+  assert.deepEqual(writes,['stop','keep','stop']);
+  await picture('expired-keep');
  }
- assert.deepEqual(writes,['stop','keep']);
  if(kind==='shared'){
   await stop.click();await dialog.locator('[data-confirm]').click();
   await plan.getByRole('button',{name:c.billingKeep,exact:true}).waitFor();

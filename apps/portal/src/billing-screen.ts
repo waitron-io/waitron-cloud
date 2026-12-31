@@ -75,7 +75,7 @@ export function billingScreen(app:PortalApp){
  if(end)end.setUTCDate(end.getUTCDate()-1);
  const price=venue.stoppingOn?undefined:controller.offersPlan||venue.planChosen||!venue.lastTrialWeek&&(venue.canStartTrial||trial)?venue.connectedPrice:undefined;
  const monthlyPrice=monthlyPriceText(app,price);
- const error=['stop','keep','tax','start','verify'].includes(controller.errorAction??'')?undefined:controller.error;
+ const error=controller.errorAction==='keep'&&venue.stoppingOn||['stop','tax','start','verify'].includes(controller.errorAction??'')?undefined:controller.error;
  const message=error==='billingChanged'||error==='billingUncertain'?c.requestFailed:error?c[error]:'';
  const choice=html`
   <div class="billing-venue">
@@ -101,7 +101,9 @@ export function billingScreen(app:PortalApp){
  const stop=(event:Event)=>openAction(app,{
   name:'stop-plan',ask:true,proof:false,danger:true,opener:event.currentTarget as HTMLElement,
   heading:()=>app.copy.billingStopQuestion.replace('{venue}',()=>choiceLabels[controller.venues.findIndex(item=>item.venueId===venue.venueId)]??app.copy.venueTitle),
-  body:()=>html`${venue.debitSentOn?html`<p>${app.copy.billingOnWay.replace('{day}',formatDate(venue.debitSentOn,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`:nothing}<p>${stopping()}</p>${trial?nothing:html`<p>${app.copy.billingStopEffect}</p>`}`,
+  body:()=>venue.lastPaidDay&&!venue.sharedLastDay&&!venue.debitSentOn&&!trial
+   ?html`<p>${app.copy.billingStopPaid.replace('{day}',formatDate(venue.lastPaidDay,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`
+   :html`${venue.debitSentOn?html`<p>${app.copy.billingOnWay.replace('{day}',formatDate(venue.debitSentOn,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`:nothing}<p>${stopping()}</p>${trial?nothing:html`<p>${app.copy.billingStopEffect}</p>`}`,
   confirm:()=>app.copy.billingStop,cancel:()=>app.copy.connectAppBack,
   valid:()=>controller.selected===venue.venueId&&!!controller.venue?.planChosen&&!controller.readFailure,
   ready:()=>!controller.busy&&!controller.waiting,after:()=>app.root.querySelector<HTMLElement>('h1'),

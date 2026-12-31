@@ -141,7 +141,7 @@ export class BillingController{
    await this.load();
    if(generation!==this.#generation)return;
    const unchanged=action==='trial'?this.venue?.canStartTrial:
-    action==='stop'?this.venue?.planChosen:action==='keep'?this.venue?.stoppingOn:this.offersPlan||!this.venue?.planChosen;
+    action==='stop'?this.venue?.planChosen:action==='keep'?!this.venue?.planChosen:this.offersPlan||!this.venue?.planChosen;
    if(!this.readFailure&&!this.error&&this.selected===venueId&&unchanged)this.error=action==='trial'&&result.code==='conflict'?'billingChanged':'billingUncertain';
   }else this.#failure(result);
   if(action==='plan'&&this.selected===venueId&&this.venue?.planChosen&&!this.offersPlan&&!this.readFailure){
