@@ -90,7 +90,7 @@ test('Remote access opens by itself under its title, with one way back and one R
   const levels = await page.locator('main :is(h1,h2,h3,h4,h5,h6)').evaluateAll(headings => headings.map(heading => Number(heading.tagName[1])));
   assert.equal(levels[0], 1);
   assert.equal(levels.filter(level => level === 1).length, 1);
-  assert.ok(levels.includes(3), 'the email settings have headings of their own');
+  assert.equal(await page.locator('#venue-email-reply').count(), 0, 'email settings have their own page');
   levels.reduce((before, level) => { assert.ok(level <= before + 1, levels.join()); return level; });
   await page.locator('main').getByRole('link', {name: 'Alba', exact: true}).click();
   await at(venuePage(alba));

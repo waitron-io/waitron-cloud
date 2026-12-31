@@ -8,7 +8,6 @@ import {realVenue,type AccountInstallation} from './installation-types.ts';
 import type {PortalApp} from './app.ts';
 import type {Copy} from './locale.ts';
 import {remoteReady,type GuestMenuView,type RemoteKind,type RemoteView,type ForwardCause} from './remote-types.ts';
-import {venueEmailScreen} from './venue-email-screen.ts';
 import {formatDate,formatDateTime} from './dates.ts';
 const forwardReason:Record<ForwardCause,'remoteNoAnswer'|'remoteAnswerError'|undefined>={upstream_timeout:'remoteNoAnswer',upstream_transport:'remoteNoAnswer',upstream_non_200:'remoteAnswerError',upstream_response_limit:'remoteAnswerError',forward_internal:undefined};
 /** The first known reason. A moved record is explained beside its own address, so it gets none here. */
@@ -212,7 +211,6 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
      app.readOlderList();
    }}>${menu.state==='blocked'?c.guestMenuEnable:c.guestMenuBlock}</wt-button></wt-form-actions>`}
   </section>`:nothing}
-  ${v?.venueEmail&&!v.revoked&&!v.connectedRequired?venueEmailScreen(app,v.venueEmail,disabled):nothing}
   ${v?.names&&!v.connectedRequired?html`${staffFixed?nothing:html`<p>${c.remotePrivacy}</p>`}
    ${shown.map(kind=>{
     const name=v.names![kind],heading='remote-name-'+kind;

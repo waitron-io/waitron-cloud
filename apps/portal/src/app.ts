@@ -611,7 +611,7 @@ export class PortalApp {
       if (controller.selectedOrganisation !== target.organisationId) controller.selectOrganisation(target.organisationId);
       if ((this.accountPage === 'remoteAccess' || this.place?.section === 'email') && this.remote.installationId !== target.installationId) {
         this.#remoteStopped = !!target.revokedAt;
-        void this.remote.open(target.installationId, target.overview?.venueName, realVenue(target)).then(() => {
+        void this.remote.open(target.installationId, target.overview?.venueName, realVenue(target), this.place?.section==='email').then(() => {
           this.readOlderList();
         });
       }

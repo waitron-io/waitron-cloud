@@ -25,7 +25,7 @@ export function venueEmailPage(app:PortalApp,stopped:boolean){
  return venueEmailScreen(app,v.venueEmail,app.installations.pending||r.pending||!!r.waiting);
 }
 
-export function venueEmailScreen(app:PortalApp,settings:VenueEmailSettings,disabled:boolean){
+function venueEmailScreen(app:PortalApp,settings:VenueEmailSettings,disabled:boolean){
  const c=app.copy,r=app.remote,result=r.venueEmailField==='replyTo'?r.venueEmailResult:undefined;
  const sender=settings.sender;
  const signing=sender?.signing?c.venueSigning[sender.signing]:nothing;

@@ -104,7 +104,6 @@ export class RemoteController {
    return;
   }
   this.#changed();
-  if(result.ok)await this.#checkVenueDns();
  }
  get addressPreview(){
   const assigned=this.view?.names?.public.assigned;
@@ -150,9 +149,11 @@ export class RemoteController {
   this.verificationError=undefined;this.addressUnknown=false;this.#unconfirmed=undefined;
   this.addressTried=false;this.checkingAddress=false;this.addressLabel='';this.addressError=undefined;this.checkedAddress=undefined;
   this.#generation++;this.installationId=undefined;this.view=undefined;this.hostname='';this.confirmation=undefined;this.pending=this.reading=false;this.error=undefined;this.notice=undefined;this.venueEmailDraft='';this.venueDomainDraft='';this.venueEmailResult=undefined;}
- async open(id:string,venueName='',real=false){
+ #emailPage=false;
+ async open(id:string,venueName='',real=false,emailPage=false){
   if(!this.#account)return;
   this.close();
+  this.#emailPage=emailPage;
   this.addressLabel=venueName.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-/,'').slice(0,63).replace(/-$/,'');
   this.installationId=id;this.kind=real?'public':'staff';await this.load();this.#changed();
  }
@@ -188,7 +189,7 @@ export class RemoteController {
    if(this.error==='unavailable')this.error=undefined;
   }
   this.#changed();
-  if(result.ok)await this.#checkVenueDns();
+  if(result.ok&&this.#emailPage)await this.#checkVenueDns();
   return this.view;
  }
  async #checkVenueDns(){
@@ -214,7 +215,6 @@ export class RemoteController {
    this.confirmation=undefined;
    this.#accept(result.value);this.hostname=this.ownDomain(this.kind)??'';
    this.#changed();
-   await this.#checkVenueDns();
    return result.value.names?.[kind].recordMoved===false;
   }
   if(!result.ok)this.#failure(result);else this.error='unavailable';
@@ -273,6 +273,5 @@ export class RemoteController {
    }
   }else{this.view=undefined;this.error='remoteUncertain';}
   this.#changed();
-  if(result.ok)await this.#checkVenueDns();
  }
 }
