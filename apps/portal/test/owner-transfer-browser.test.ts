@@ -1,3 +1,5 @@
+import type {Page} from 'playwright';
+import type {Copy} from '../src/locale.ts';
 import {openAccountSettings,openBusiness} from './open-account-menu.ts';
 import {actionTestTotp} from '../../../packages/registration/test/fixtures/action-proof.ts';
 import {emailLoginPolicy} from '../../../packages/account-http/test/fixtures.ts';
@@ -75,15 +77,19 @@ test('existing-account handover completes in both languages, themes and widths',
    const decision=receiving.locator('.action-window');
    await receiving.getByRole('dialog',{name:/Ana SL.*Sol SL|Sol SL.*Ana SL/}).waitFor();
    await receiving.getByRole('dialog',{name:new RegExp(sender.email)}).waitFor();
-   await decision.getByRole('button',{name:c.accept,exact:true}).click();await decision.waitFor({state:'detached'});
-   await openBusiness(receiving,copy);
-   await receiving.getByText(copy.transferHistory,{exact:true}).click();
-   await receiving.getByText(c.accepted,{exact:true}).waitFor();
+   await decision.getByRole('button',{name:c.accept,exact:true}).click();await checkAccepted(receiving,copy,c.accepted);
    assert.deepEqual((await f.db.pool.query('SELECT account_id FROM organisation_memberships WHERE organisation_id=$1 AND is_owner',[sender.organisationId])).rows,[{account_id:recipient.accountId}]);
    await page.reload();await outgoing.getByText(copy.transferHistory,{exact:true}).click();await outgoing.getByText(c.accepted,{exact:true}).waitFor();assert.equal(await page.locator('#transfer-business, #owner-transfer-create').count(),0,'former owner has no business left to offer');
   }finally{await Promise.all(contexts.map(context=>context.close()));}
  }}finally{await f.close();}
 });
+
+async function checkAccepted(page:Page,c:Copy,accepted:string){
+ await page.locator('.action-window').waitFor({state:'detached'});
+ await openBusiness(page,c);
+ await page.getByText(c.transferHistory,{exact:true}).click();
+ await page.locator('#owner-transfer-section').getByText(accepted,{exact:true}).waitFor();
+}
 
 test('recipient enrolls an app, signs in again and returns to the same pending handover',async()=>{
  const f=await startPortalFixture(undefined,undefined,{keys:{activeKeyId:'test',keys:{test:'07'.repeat(32)}},policy:emailLoginPolicy}),context=await f.browser.newContext();
@@ -98,16 +104,17 @@ test('recipient enrolls an app, signs in again and returns to the same pending h
   const senderCookies=await context.cookies(),store=new OwnerTransferStore(f.db.pool,f.db.outbox);
   const offer=await store.create(senderCookies.find(c=>c.name==='cloud_session')!.value,senderCookies.find(c=>c.name==='cloud_csrf')!.value,sender.organisationId,recipient.email);
   assert.equal((await contextSignIn(f,context,recipient.email,password)).status(),200);await prepareBrowserActionWindow(f,context);
-  const page=await context.newPage();page.setDefaultTimeout(7000);const c=translations.en;await page.goto(f.origin+'/account/settings');
-  await page.locator('#owner-transfer-section').getByRole('button',{name:'Accept',exact:true}).waitFor();
+  const page=await context.newPage();page.setDefaultTimeout(7000);const c=translations.en;await page.goto(f.origin+'/account');
+  await page.getByRole('region',{name:c.receiveBusinessTitle}).getByRole('button',{name:'Accept',exact:true}).waitFor();
+  await openAccountSettings(page,c);
   await page.locator('#factor-enable').click();await page.locator('.factor-secret').waitFor();const secret=(await page.locator('.factor-secret').textContent())!;
   await page.getByLabel(c.factorConfirmation,{exact:true}).fill(actionTestTotp(secret));await page.getByRole('button',{name:c.factorActivate,exact:true}).click();
   await page.locator('.factor-codes').waitFor();await page.getByRole('button',{name:c.factorCodesSaved,exact:true}).click();
   await page.locator('input[name=email]').fill(recipient.email);await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:c.login,exact:true}).click();
-  await page.locator('input[name=factorProof]').fill(actionTestTotp(secret,1));await page.getByRole('button',{name:c.factorVerify,exact:true}).click();await openAccountSettings(page, c);
-  await page.locator('#owner-transfer-section').getByRole('button',{name:'Accept',exact:true}).waitFor();await prepareBrowserActionWindow(f,page);
+  await page.locator('input[name=factorProof]').fill(actionTestTotp(secret,1));await page.getByRole('button',{name:c.factorVerify,exact:true}).click();
+  await page.getByRole('region',{name:c.receiveBusinessTitle}).getByRole('button',{name:'Accept',exact:true}).waitFor();await prepareBrowserActionWindow(f,page);
   // Refresh proof status through the existing account read after this journey’s proof fixture.
-  await page.reload();await page.locator('#owner-transfer-section').getByRole('button',{name:'Accept',exact:true}).click();await page.locator('.action-window [data-confirm]').click();await page.locator('#owner-transfer-section').getByText('Accepted',{exact:true}).waitFor();
+  await page.reload();await page.getByRole('region',{name:c.receiveBusinessTitle}).getByRole('button',{name:'Accept',exact:true}).click();await page.locator('.action-window [data-confirm]').click();await checkAccepted(page,c,'Accepted');
   assert.equal((await f.db.pool.query('SELECT state FROM owner_transfers WHERE id=$1',[offer.id])).rows[0].state,'accepted');
  }finally{await context.close();await f.close();}
 });
@@ -126,10 +133,11 @@ test('recipient’s first passkey preserves the offer but requires a new proof b
   assert.equal((await contextSignIn(f,context,recipient.email,password)).status(),200);await prepareBrowserActionWindow(f,context);
   const page=await context.newPage();page.setDefaultTimeout(6000);virtual=await addVirtualAuthenticator(context,page);const c=translations.en;await page.goto(f.origin+'/account/settings');
   await page.getByRole('button',{name:c.passkeyAdd,exact:true}).click();await page.getByText(c.passkeyAdded,{exact:true}).waitFor();
-  await page.locator('#owner-transfer-section').getByRole('button',{name:'Accept',exact:true}).click();
+  await page.goto(f.origin+'/account');
+  await page.getByRole('region',{name:c.receiveBusinessTitle}).getByRole('button',{name:'Accept',exact:true}).click();
   await page.locator('.action-window').waitFor();
   assert.equal((await f.db.pool.query('SELECT state FROM owner_transfers WHERE id=$1',[offer.id])).rows[0].state,'pending');
-  await page.locator('.action-window').getByRole('button',{name:'Accept',exact:true}).click();await page.locator('#owner-transfer-section').getByText('Accepted',{exact:true}).waitFor();
+  await page.locator('.action-window').getByRole('button',{name:'Accept',exact:true}).click();await checkAccepted(page,c,'Accepted');
  }finally{await virtual?.close();await context.close();await f.close();}
 });
 
@@ -200,10 +208,12 @@ test('first-time recipients verify, sign up without a business, enroll and expli
    assert.equal((await f.db.pool.query('SELECT count(*) FROM organisation_memberships WHERE account_id=$1',[recipient])).rows[0].count,'0');
    await page.getByRole('link',{name:c.login,exact:true}).click();
    const login=async()=>{await page.locator('input[name=email]').fill(email);await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:c.login,exact:true}).click();};
-   await login();await completeBrowserEmail(f,page,email,locale);await openAccountSettings(page, c);
-   await page.locator('#owner-transfer-section').getByText(senderEmail,{exact:true}).waitFor();
-   await page.locator('#factor-enable').waitFor();
+   await login();await completeBrowserEmail(f,page,email,locale);
+   const invitationText=c.transferOffer.replace('{email}',senderEmail).replace('{businesses}','Sol SL');
+   await page.getByRole('region',{name:c.receiveBusinessTitle}).getByText(invitationText,{exact:true}).waitFor();
+   await page.getByText(c.connectStepDashboard,{exact:true}).waitFor();
    await look('pending');
+   await openAccountSettings(page,c);
    await page.locator('#factor-enable').click();
    await page.locator('.action-window').getByRole('button',{name:c.actionProofEmail,exact:true}).click();await page.locator('input[name=actionProofCode]').waitFor();await f.drainMail();
    await page.getByRole('dialog').screenshot({path:new URL(`../dist/setup-check-${locale}-${colorScheme}-${width}.png`,import.meta.url).pathname});
@@ -220,13 +230,13 @@ test('first-time recipients verify, sign up without a business, enroll and expli
    await page.getByRole('button',{name:c.factorCodesSaved,exact:true}).click();
    await login();await page.locator('input[name=factorProof]').fill(actionTestTotp(secret,0,now.getTime()));
    reads=clock.reads;
-   await page.getByRole('button',{name:c.factorVerify,exact:true}).click();await openAccountSettings(page, c);
-   const incoming=page.locator('#owner-transfer-section'),accept=locale==='en'?'Accept':'Aceptar';await incoming.getByRole('button',{name:accept,exact:true}).waitFor();
+   await page.getByRole('button',{name:c.factorVerify,exact:true}).click();
+   const incoming=page.getByRole('region',{name:c.receiveBusinessTitle}),accept=locale==='en'?'Accept':'Aceptar';await incoming.getByRole('button',{name:accept,exact:true}).waitFor();
    assert.ok(clock.reads>reads,'sign-in reads the controlled factor clock');
-   await page.reload();await incoming.getByText(senderEmail,{exact:true}).waitFor();await incoming.getByRole('button',{name:accept,exact:true}).click();await page.locator('.action-window').getByRole('button',{name:accept,exact:true}).click();
+   await page.reload();await incoming.getByText(invitationText,{exact:true}).waitFor();await incoming.getByRole('button',{name:accept,exact:true}).click();await page.locator('.action-window').getByRole('button',{name:accept,exact:true}).click();
    await page.locator('.action-window input[name=actionProofCode]').fill(actionTestTotp(secret,1,now.getTime()));
    reads=clock.reads;sessionReads=clock.sessionReads;
-   await page.locator('.action-window').getByRole('button',{name:c.factorVerify,exact:true}).click();await incoming.getByText(locale==='en'?'Accepted':'Aceptado',{exact:true}).waitFor();
+   await page.locator('.action-window').getByRole('button',{name:c.factorVerify,exact:true}).click();await checkAccepted(page,c,locale==='en'?'Accepted':'Aceptado');
    assert.ok(clock.reads>reads,'handover proof reads the controlled factor clock');
    assert.ok(clock.sessionReads>sessionReads,'handover proof checks session expiry against live time');
    factorClock=undefined;
@@ -245,7 +255,7 @@ test('first-time recipients verify, sign up without a business, enroll and expli
  }
 });
 
-test('a new account without a handover can register its first business on Account',async()=>{
+test('a new account without a handover can register its first business on Business',async()=>{
  const f=await startPortalFixture();
  try{for(const locale of ['en','es'] as const){
   await f.db.pool.query('DELETE FROM account_rate_limits');const context=await f.browser.newContext({locale}),c=translations[locale];
@@ -260,11 +270,12 @@ test('a new account without a handover can register its first business on Accoun
    await page.locator('input[name=email]').fill(email);
    await page.locator('input[name=password]').fill(password);
    await page.getByRole('button',{name:c.login,exact:true}).click();
-   await completeBrowserEmail(f,page,email,locale);await openAccountSettings(page, c);
+   await completeBrowserEmail(f,page,email,locale);await openBusiness(page,c);
    const panel=page.getByRole('region',{name:c.businessesTitle});
+   await panel.getByRole('button',{name:c.businessRegister,exact:true}).click();
    await panel.getByLabel(c.legalName + '*',{exact:true}).fill('New Café');
    await panel.getByLabel(c.businessTaxNumber + '*',{exact:true}).fill('ES-0123');
-   await panel.getByRole('button',{name:c.businessRegister,exact:true}).click();
+   await panel.getByRole('form',{name:c.businessRegister}).getByRole('button',{name:c.businessRegister,exact:true}).click();
    await panel.getByText('New Café',{exact:true}).waitFor();
    await panel.getByRole('status').getByText(locale==='en'?'Business added.':'Negocio añadido.',{exact:true}).waitFor();
    assert.equal((await f.db.pool.query('SELECT count(*) FROM organisation_memberships m JOIN cloud_credentials c ON c.account_id=m.account_id WHERE c.email=$1 AND m.is_owner',[email])).rows[0].count,'1');
