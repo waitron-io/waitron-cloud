@@ -279,6 +279,7 @@ summary { cursor: pointer; padding-block: .75rem; }
 
 [aria-labelledby="enrollment-security-heading"] > :is(.passkeys, .authenticator) { border-block-start: 1px solid var(--wt-color-border); margin-block-start: 1.25rem; padding-block-start: .5rem; }
 .factor-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: 1rem; }
+.authenticator .factor-actions wt-button[variant=primary] { margin-inline-start: auto; }
 .factor-proof-type { display: grid; gap: .3rem; }
 .authenticator canvas, .connect canvas { display: block; max-width: 100%; height: auto; margin-block: 1rem; }
 .connect canvas { margin-inline: auto; }

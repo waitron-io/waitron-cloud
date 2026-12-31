@@ -271,6 +271,9 @@ test('settings stays open for the activation reply carrying recovery codes', asy
   await page.keyboard.press('Escape');
   assert.equal(await close.isVisible(), true);
   assert.equal(await close.isDisabled(), true);
+  const cancel = page.locator('.authenticator wt-modal').getByRole('button', {name: c.factorCancel, exact: true});
+  assert.equal(await cancel.isVisible(), true);
+  assert.equal(await cancel.isDisabled(), true);
   await answered();
   await page.getByRole('heading', {name: c.factorCodesTitle, exact: true}).waitFor();
   assert.equal(await page.locator(codeList).count(), 10);

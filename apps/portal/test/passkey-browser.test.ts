@@ -181,12 +181,28 @@ async function accountPage(browser: Awaited<ReturnType<typeof chromium.launch>>,
   await page.waitForFunction(() => { const {passkeys, authenticator, transfers} = (window as any).app; return passkeys.loaded && [authenticator, transfers].every(read => read.loadAttempted && !read.pending); });
   const dialog = page.locator('.action-window');
   const removeKey = (name: string) => page.locator('.passkeys').getByRole('button', {name: `${c.passkeyRemove} · ${name}`, exact: true});
-  if (app) await page.locator('#edit-authenticator').click();
-  return {page, c, cloud, writes, dialog, removeKey, removeApp: page.locator('.authenticator').getByRole('button', {name: c.factorRemove, exact: true}),
+  const edit = page.locator('#edit-authenticator');
+  return {page, c, cloud, writes, dialog, removeKey, removeApp: {click: async () => { await edit.click(); await page.locator('.authenticator').getByRole('button', {name: c.factorRemove, exact: true}).click(); }},
     newCodes: page.getByRole('button', {name: c.factorRegenerate, exact: true}).first(), press: (name: string) => windowButton(page, name).click(),
     /** What the window says once it has read everything again. */
     says: async () => { await page.getByRole('dialog').waitFor(); await page.waitForFunction(() => (window as any).app.action?.request.ready()); return (await dialog.locator('p').allTextContents()).map(text => text.trim()); }};
 }
+
+test('Escape and Cancel leave the authenticator window without closing settings or changing the app', () =>
+  account({keys: [], app: true, offers: [offer('pending')]}, async ({page, c, writes}) => {
+    const edit = page.locator('#edit-authenticator'), modal = page.locator('.authenticator wt-modal');
+    for (const escape of [true, false]) {
+      await edit.click();
+      await modal.getByRole('dialog', {name: c.factorTitle, exact: true}).waitFor();
+      await modal.getByText(c.factorSessions, {exact: true}).waitFor();
+      assert.equal(await modal.getByText(c.factorTransferWarning, {exact: true}).isVisible(), true);
+      if (escape) await page.keyboard.press('Escape');
+      else await modal.getByRole('button', {name: c.billingBackupCancel, exact: true}).click();
+      await modal.waitFor({state: 'detached'});
+      assert.equal(await edit.evaluate(el => el === document.activeElement), true);
+    }
+    assert.deepEqual(writes, []);
+  }));
 
 for (const locale of ['en', 'es'] as const) test(`${locale}: one press on Remove asks first and sends nothing`, () =>
   account({locale, keys: [key(1, 'Apple Passwords'), key(2)], app: false, offers: []}, async ({page, c, writes, dialog, removeKey, press}) => {
@@ -270,6 +286,7 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: the window warns th
     for (const open of [removeKey('Office'), removeApp, newCodes]) {
       await open.click(); assert.equal((await says()).includes(w.transfer), warned, JSON.stringify(offers));
       await press(c.billingBackupCancel); await dialog.waitFor({state: 'detached'});
+      if (open === removeApp) await page.keyboard.press('Escape');
     }
   });
 });
@@ -427,6 +444,7 @@ test('a passkey removed in another browser is not counted as one of the others',
 test('an app removed elsewhere is not offered as the way in, and the loss of the codes is said', () => realOwner(async ({f, id, page, passkeys, app, recoveryCodes, go, ask, confirm, count}) => {
   await passkeys(1); await app(); await recoveryCodes(); await go(); await page.locator('.authenticator').getByText(`${translations.en.factorRemaining} 10`, {exact: true}).waitFor();
   await page.locator('#edit-authenticator').click();
+  await page.keyboard.press('Escape');
   // The app's own removal ends every session; its row alone leaves this page open.
   await f.db.pool.query('UPDATE cloud_authenticator_factors SET version=version+1,secret_envelope=NULL,secret_generation=NULL WHERE account_id=$1', [id]);
   assert.deepEqual(await ask(1), [`${signIn.en.neither} ${signIn.en.codesEnd}`]); await confirm();
@@ -434,25 +452,30 @@ test('an app removed elsewhere is not offered as the way in, and the loss of the
   assert.equal(await page.locator('.authenticator').getByRole('button', {name: translations.en.factorRemove, exact: true}).count(), 0);
 }));
 
-test('removing a passkey drops the app set-up that the server has cancelled, and rereads the codes left', () => realOwner(async ({f, c, id, context, page, passkeys, app, recoveryCodes, go, ask, confirm, count}) => {
+// Cancellation in another tab cannot exercise this page's removal callback.
+async function removeDuringSetup(page: import('playwright').Page) {
+  await page.locator('.passkey-list wt-button[aria-label$=" · Passkey 1"]').dispatchEvent('click');
+}
+
+test('removing a passkey drops the app set-up that the server has cancelled, and rereads the codes left', () => realOwner(async ({f, c, id, context, page, passkeys, app, recoveryCodes, go, confirm, count}) => {
   await passkeys(2); await app(); await recoveryCodes(); await go();
   await page.locator('#edit-authenticator').click();
   await page.getByRole('button', {name: c.factorReplace, exact: true}).click(); await page.locator('.factor-secret').waitFor();
   assert.equal(await count('cloud_factor_enrolments WHERE account_id=$1 AND consumed_at IS NULL'), 1); await prepareBrowserActionWindow(f, context);
-  await ask(1);
+  await removeDuringSetup(page);
   await f.db.pool.query('UPDATE cloud_factor_recovery_codes SET consumed_at=clock_timestamp() WHERE account_id=$1 AND code_hash=(SELECT min(code_hash) FROM cloud_factor_recovery_codes WHERE account_id=$1)', [id]);
   await confirm(); assert.equal(await count('cloud_factor_enrolments WHERE account_id=$1 AND consumed_at IS NULL'), 0);
   await page.locator('.factor-secret').waitFor({state: 'detached'}); assert.equal(await page.locator('.authenticator canvas').count(), 0);
   await page.locator('.authenticator').getByText(`${c.factorRemaining} 9`, {exact: true}).waitFor();
 }));
 
-test('after losing both replies the next removal check clears the cancelled app setup', () => realOwner(async ({f, c, context, page, dialog, passkeys, app, go, ask}) => {
+test('after losing both replies the next removal check clears the cancelled app setup', () => realOwner(async ({f, c, context, page, dialog, passkeys, app, go}) => {
   await passkeys(2); await app(); await go();
   await page.locator('#edit-authenticator').click();
   await page.getByRole('button', {name: c.factorReplace, exact: true}).click();
   await page.locator('.factor-secret').waitFor();
   await prepareBrowserActionWindow(f, context);
-  await ask(1);
+  await removeDuringSetup(page);
   let writes = 0;
   await page.route('**/api/account/passkeys/remove', async route => {
     writes++;
@@ -464,7 +487,7 @@ test('after losing both replies the next removal check clears the cancelled app 
   await dialog.getByText(c.passkeyChangeUncertain, {exact: true}).waitFor();
   await windowButton(page, c.billingBackupCancel).click();
   await dialog.waitFor({state: 'detached'});
-  await page.getByRole('button', {name: c.passkeyRemove + ' · Passkey 1', exact: true}).click();
+  await removeDuringSetup(page);
   await page.locator('.passkey-list li').nth(1).waitFor({state: 'detached'});
   assert.equal(await page.locator('.factor-secret').count(), 0);
   await page.locator('#passkey-feedback').getByText(c.passkeyRemoved, {exact: true}).waitFor();
@@ -592,17 +615,18 @@ for (const locale of ['en', 'es'] as const) test(locale + ': verification names 
   account({locale, keys: [], app: locale === 'es', offers: []}, async ({page, c, dialog}) => {
     const en = locale === 'en';
     await page.route('**/api/account/action-proof', route => route.fulfill({json: {methods: [en ? 'email' : 'app'], freshUntil: null}}));
-    for (const [button, name, kind] of [
+    for (const [button, name, kind, editApp] of [
       [page.locator('#change-password'), en ? 'Verify it’s you to change your password' : 'Verifica que eres tú para cambiar tu contraseña', 'password'],
       [page.locator('#change-email'), en ? 'Verify it’s you to change your email' : 'Verifica que eres tú para cambiar tu correo', 'email'],
       [page.getByRole('button', {name: c.passkeyAdd, exact: true}), en ? 'Verify it’s you to add a passkey' : 'Verifica que eres tú para añadir una llave de acceso'],
-      [page.getByRole('button', {name: en ? c.factorEnable : c.factorReplace, exact: true}), en ? 'Verify it’s you to set up your authenticator' : 'Verifica que eres tú para cambiar tu autenticador'],
+      [page.getByRole('button', {name: en ? c.factorEnable : c.factorReplace, exact: true}), en ? 'Verify it’s you to set up your authenticator' : 'Verifica que eres tú para cambiar tu autenticador', undefined, !en],
     ] as const) {
       if (kind) {
         await page.locator('#edit-' + kind).click();
         if (kind === 'password') await page.locator('input[name=newAccountPassword]').fill('A synthetic replacement password');
         else await page.locator('input[name=newAccountEmail]').fill('new@example.test');
       }
+      if (editApp) await page.locator('#edit-authenticator').click();
       await button.click(); await dialog.getByRole('dialog').waitFor();
       assert.equal(await page.getByRole('dialog', {name, exact: true}).count(), 1, name);
       await page.keyboard.press('Escape'); await dialog.waitFor({state: 'detached'});

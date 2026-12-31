@@ -1316,6 +1316,7 @@ export class PortalApp {
     if(!['activate','cancel','refresh'].includes(action)&&!await this.#requireActionProof())return;
     if(route!==this.#route||this.pending)return;
     if(action==='begin'||action==='cancel'||action==='refresh'){
+      if(action==='refresh')this.security.editing.authenticator=false;
       await this.authenticator[action]();
       if(route===this.#route)this.#finishSecurityAction(this.authenticator.error?'.authenticator':undefined);
       return;

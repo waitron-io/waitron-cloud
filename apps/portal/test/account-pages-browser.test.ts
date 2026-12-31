@@ -180,7 +180,7 @@ test('an active authenticator and a passkey share one recovery count and replace
   await page.keyboard.press('Escape');
   await remove.waitFor();
   assert.ok(await remove.evaluate(el => el.matches(':focus')));
-  await change.click();
+  await page.keyboard.press('Escape');
   assert.equal(await remove.count(), 0);
   const replace = page.getByRole('button', {name: 'New recovery codes', exact: true});
   await replace.waitFor();

@@ -54,7 +54,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     assert.equal(await page.locator('#account-security-heading').evaluate(el=>el===document.activeElement),true,'refresh keeps keyboard focus on the account heading');
     assert.equal(reads,2+windowReads);assert.equal(writes.length,before);assert.equal(await factor.locator('.factor-secret').count(),0);assert.equal(await page.locator('input[name=factorConfirmation]').count(),0);assert.equal(await password.count(),0);
     assert.equal(await page.locator('input[name=factorProof]').count(),0);
-    if(!flow.active&&flow.nowActive)await page.locator('#edit-authenticator').click();
+    if(flow.nowActive)await page.locator('#edit-authenticator').click();
     const begin=factor.getByRole('button',{name:flow.nowActive?c.factorReplace:c.factorEnable,exact:true});
     await begin.click();await page.locator('input[name=factorConfirmation]').waitFor();
     assert.deepEqual(writes.at(-1),{path:'/authenticator/begin',body:{}});

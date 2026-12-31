@@ -55,7 +55,9 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
       }
       await page.getByRole('button',{name:flow.active?c.factorReplace:c.factorEnable,exact:true}).click();
       await page.locator('input[name=factorConfirmation]').waitFor();
-      await page.getByText(c.factorIntro,{exact:true}).waitFor();
+      const dialog=page.locator('.authenticator wt-modal');
+      await dialog.getByText(c.factorSessions,{exact:true}).waitFor();
+      assert.equal(await dialog.getByText(c.factorIntro,{exact:true}).count(),0);
      }
 
      if(flow.action==='activate')await page.locator('input[name=factorConfirmation]').fill(flow.missing==='confirmation'?' \t ':'654 321');
