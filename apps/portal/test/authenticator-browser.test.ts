@@ -97,7 +97,7 @@ for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark
     f.loseAccountReply('/authenticator/regenerate');await authority(codes[3],newPassword);await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.factorRegenerate,exact:true}).click();await windowButton(page,c.factorReplaceCodes).click();
     await page.getByText(c.factorChangeUncertain,{exact:true}).waitFor().catch(async error=>{throw new Error(JSON.stringify({factor:(await f.db.pool.query('SELECT version FROM cloud_authenticator_factors WHERE account_id=$1',[owner.id])).rows,endedSessions:(await f.db.pool.query('SELECT count(*) FROM cloud_sessions WHERE account_id=$1 AND ended_at IS NULL',[owner.id])).rows,outcomes:outcomes.slice(-8),heading:await page.locator('h1').textContent(),alerts:await page.locator('[role=alert]').allTextContents()}),{cause:error});});assert.equal(await page.locator('.factor-codes code').count(),0);
     stage('sign in and regenerate again');
-    await page.getByRole('button',{name:c.passkeySignIn,exact:true}).click();await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);await page.getByText(c.factorOn,{exact:true}).waitFor();
+    await page.getByRole('button',{name:c.passkeySignIn,exact:true}).click();await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page);await page.locator('.authenticator').getByText(c.factorSetUp,{exact:true}).waitFor();
     await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:c.factorRegenerate,exact:true}).click();await windowButton(page,c.factorReplaceCodes).click();codes=await save();
     for(const loss of ['whole','body'] as const){
       stage(`lose login reply: ${loss}`);
@@ -184,7 +184,7 @@ for(const locale of ['en','es'] as const){
    await completeBrowserEmail(f,page,email,locale);await openAccountSettings(page, c);
    await f.db.pool.query(`INSERT INTO cloud_authenticator_factors(account_id,version,secret_generation,secret_envelope) VALUES($1,1,$2,$3)
     ON CONFLICT(account_id) DO UPDATE SET version=1,secret_generation=excluded.secret_generation,secret_envelope=excluded.secret_envelope`,[id,randomUUID(),encryptFactorSecret('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',keys,{accountId:id,version:1,purpose:'active'})]);
-   await prepareBrowserActionWindow(f,page);await page.reload();await page.getByText(c.factorOn,{exact:true}).waitFor();
+   await prepareBrowserActionWindow(f,page);await page.reload();await page.locator('.authenticator').getByText(c.factorSetUp,{exact:true}).waitFor();
    await page.locator('#edit-authenticator').click();
    page.on('request',r=>{if(r.method()==='POST'&&r.url().includes('/authenticator/'))posts.push(new URL(r.url()).pathname);});
    await run({page,posts,active:async()=>(await f.db.pool.query('SELECT secret_envelope IS NOT NULL AS active FROM cloud_authenticator_factors WHERE account_id=$1',[id])).rows[0].active});
@@ -200,7 +200,7 @@ for(const locale of ['en','es'] as const){
  }));
  test(`${locale}: Cancel leaves the authenticator on`,()=>withApp(async({page,posts,active})=>{
   await page.getByRole('button',{name:c.factorRemove,exact:true}).click();await windowButton(page,c.billingBackupCancel).click();
-  await page.locator('.action-window').waitFor({state:'detached'});await page.getByText(c.factorOn,{exact:true}).waitFor();
+  await page.locator('.action-window').waitFor({state:'detached'});await page.locator('.authenticator').getByText(c.factorSetUp,{exact:true}).waitFor();
   assert.deepEqual(posts,[]);assert.equal(await active(),true);
  }));
 }

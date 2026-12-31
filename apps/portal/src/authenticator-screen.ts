@@ -73,7 +73,7 @@ export function authenticatorAccountScreen(app:PortalApp){const c=app.copy,f=app
   const off = !app.enrollmentPage && f.status?.available && !f.status.active && !f.enrolment;
   const open = !off && (!editable || app.security.editing.authenticator);
   const enable = html`<wt-form-actions class="in-place" .error=${setupError}>${button(c.factorEnable,'begin')}</wt-form-actions>`;
-  const heading = html`<h3 id="authenticator-heading">${c.factorTitle}</h3>`;
+  const heading = html`<h3 id="authenticator-heading">${app.enrollmentPage ? c.factorTitle : c.factorApp}</h3>`;
   if (!app.enrollmentPage && !f.loaded) return html`<section class="authenticator" aria-labelledby="authenticator-heading">
     ${factRow(app, undefined, heading, false, nothing, undefined, f.readFailed ? retrySecurityRead(c, f) : nothing)}
   </section>`;
@@ -94,7 +94,7 @@ export function authenticatorAccountScreen(app:PortalApp){const c=app.copy,f=app
     ${check?html`<wt-form-actions class="in-place" .stacked=${app.phoneLayout.matches} .error=${reason}>
       <wt-button .disabled=${f.pending||!!f.waiting} @click=${()=>{void app.manageFactor('refresh');}}>${c.factorRefresh}</wt-button>
     </wt-form-actions>`:reason?html`<p role="alert" tabindex="-1">${reason}</p>`:nothing}
-    ${f.status&&!editable&&!off?html`<p>${f.status.active?c.factorOn:c.factorOff}</p>${app.enrollmentPage&&f.status.active?html`<p>${c.factorRemaining} ${f.status.recoveryCodesRemaining}</p>`:nothing}`:nothing}
+    ${f.status&&!editable&&!off?html`<p>${f.status.active?c.factorOn:c.factorOffMessage}</p>${app.enrollmentPage&&f.status.active?html`<p>${c.factorRemaining} ${f.status.recoveryCodesRemaining}</p>`:nothing}`:nothing}
     ${!f.loaded?retrySecurityRead(c,f):nothing}
     ${f.status?.available?html`${open?html`<p class="help">${c.factorSessions}</p>${app.enrollmentPage?html`<p class="help">${c.factorRecoveryHelp}</p>`:nothing}`:nothing}
       ${f.enrolment?html`<p>${c.factorScan}</p>${appStoreLinks(c)}${factorQrCode(app)}<code class="factor-secret">${f.enrolment.secret}</code><p class="help">${c.factorConfirmHelp}</p>`:nothing}
@@ -106,8 +106,8 @@ export function authenticatorAccountScreen(app:PortalApp){const c=app.copy,f=app
       :f.loaded?html`<p role="status">${c.factorUnavailable}</p>${f.enrolment?button(c.factorCancel,'cancel'):nothing}`:nothing}
   `;
   return html`<section class="authenticator" aria-labelledby="authenticator-heading">
-    ${off ? factRow(app, undefined, heading, false, c.factorOff, undefined, enable) : editable ? factRow(app, undefined, heading, false, c.factorOn, undefined, html`
-      <wt-button id="edit-authenticator" aria-haspopup="dialog" aria-label=${`${c.changeSetting} · ${c.factorTitle}`}
+    ${off ? factRow(app, undefined, heading, false, c.factorOff, undefined, enable) : editable ? factRow(app, undefined, heading, false, c.factorSetUp, undefined, html`
+      <wt-button id="edit-authenticator" aria-haspopup="dialog" aria-label=${`${c.changeSetting} · ${c.factorApp}`}
         @click=${() => { app.security.editing.authenticator = true; app.draw(); }}>${c.changeSetting}</wt-button>`) : heading}
     ${app.enrollmentPage ? html`<p>${c.factorIntro}</p>` : nothing}
     ${compact ? html`<wt-modal size="compact" .heading=${c.factorTitle} .open=${!app.action || app.action.hidden}

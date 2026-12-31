@@ -52,7 +52,7 @@ for (const mode of ['password after removal', 'passkey after lost regeneration']
       const codes = await page.locator('.factor-codes code').allTextContents(); assert.equal(codes.length, 10);
       await page.getByRole('button', {name: c.factorCodesSaved, exact: true}).click(); await login(); await page.getByText(c.factorLoginHelp, {exact: true}).waitFor();
       await page.getByLabel(c.factorProofType).selectOption('recovery'); await page.locator('input[name=factorProof]').fill(codes[0]!);
-      await page.getByRole('button', {name: c.factorVerify, exact: true}).click(); await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page); await page.getByText(c.factorOn, {exact: true}).waitFor();
+      await page.getByRole('button', {name: c.factorVerify, exact: true}).click(); await openAccountSettings(page, c);await prepareBrowserActionWindow(f,page); await page.locator('.authenticator').getByText(c.factorSetUp, {exact: true}).waitFor();
       const lost = mode === 'passkey after lost regeneration'; let reads = 0;
       await page.route('**/api/account/session', async route => {
         reads++;
@@ -196,7 +196,7 @@ for (const path of ['/account/settings', '/login', 'the page for a waiting box']
     await settled.waitFor();
     await Promise.all([page.waitForResponse(settings), reply.resolve()]);
     await page.waitForTimeout(300);
-    assert.deepEqual([await settled.isVisible(), await page.getByText(c.factorOn, {exact: true}).count()], [true, 0]);
+    assert.deepEqual([await settled.isVisible(), await page.getByText(path === '/account/settings' ? c.factorSetUp : c.factorOn, {exact: true}).count()], [true, 0]);
   });
 const codeList = '.factor-codes code';
 /** The next session check gets this answer. */
@@ -216,7 +216,7 @@ async function factorChange(t: Parameters<typeof setup>[0], action: 'activate' |
   }
   if (action === 'remove') await page.route('**/api/account/authenticator', async route => { const response = await route.fetch(); await route.fulfill({response, json: {...await response.json() as object, active: true, version: 1}}); });
   await page.goto(f.origin + '/account/settings');
-  await page.getByText(action === 'remove' ? c.factorOn : c.factorOff, {exact: true}).waitFor();
+  await page.locator('.authenticator').getByText(action === 'remove' ? c.factorSetUp : c.factorOff, {exact: true}).waitFor();
   await prepareBrowserActionWindow(f, page);
   if (action === 'activate') {
     await page.getByRole('button', {name: c.factorEnable, exact: true}).click();

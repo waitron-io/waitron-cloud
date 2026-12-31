@@ -87,7 +87,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
             await page.evaluate(lang => (window as any).app.setLocale(lang), language);
             await settled();
             assert.equal(await page.locator('html').getAttribute('lang'), language);
-            await section.getByRole('heading', {name: translations[language].factorTitle, exact: true}).waitFor();
+            await section.getByRole('heading', {name: translations[language].factorApp, exact: true}).waitFor();
           };
           await changeLanguage(alternate);
           assert.equal(await input.inputValue(), value, 'language changes keep the typed input');

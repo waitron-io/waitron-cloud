@@ -56,7 +56,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.goto('https://portal.test/account/settings'); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       const section = page.locator('.authenticator'), alert = section.getByRole('alert');
       const retry = section.getByRole('button', {name: c.retry, exact: true});
-      await section.getByRole('heading', {name: c.factorTitle}).waitFor();
+      await section.getByRole('heading', {name: c.factorApp}).waitFor();
       assert.equal(await retry.count(), 0, 'the first read has not failed');
       assert.equal(await section.locator('.venue-fact .fact-value').innerText(), '');
       releaseFirst();

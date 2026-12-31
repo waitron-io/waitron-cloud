@@ -50,7 +50,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     const receipt=process.env.AUTHENTICATOR_REFRESH_RECEIPT_DIR;
     if(receipt){await mkdir(receipt,{recursive:true});await factor.scrollIntoViewIfNeeded();await factor.screenshot({path:`${receipt}/${locale}-${theme}-${width}-${flow.name.replaceAll(' ','-')}-refused.png`});}
     await factor.getByRole('button',{name:locale==='en'?'Check authenticator settings':'Comprobar autenticador',exact:true}).click();
-    await factor.getByText(flow.nowActive?c.factorOn:c.factorOff,{exact:true}).waitFor();
+    await factor.getByText(flow.nowActive?c.factorSetUp:c.factorOff,{exact:true}).waitFor();
     assert.equal(await page.locator('#account-security-heading').evaluate(el=>el===document.activeElement),true,'refresh keeps keyboard focus on the account heading');
     assert.equal(reads,2+windowReads);assert.equal(writes.length,before);assert.equal(await factor.locator('.factor-secret').count(),0);assert.equal(await page.locator('input[name=factorConfirmation]').count(),0);assert.equal(await password.count(),0);
     assert.equal(await page.locator('input[name=factorProof]').count(),0);

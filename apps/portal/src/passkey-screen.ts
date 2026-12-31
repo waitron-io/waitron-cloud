@@ -75,7 +75,7 @@ export function passkeyAccountScreen(app: PortalApp) {
     ${check ? html`<wt-form-actions class="in-place" .error=${message && !addError ? c[message] : ''}>
       <wt-button .disabled=${app.passkeys.pending || !!app.passkeys.waiting}
       @click=${() => {void app.refreshPasskeys();}}>${c.passkeyRefresh}</wt-button></wt-form-actions>` : nothing}
-    ${app.enrollmentPage && empty ? html`<p>${c.passkeyNone}</p>` : nothing}
+    ${app.enrollmentPage && empty ? html`<p>${c.passkeyEmptyMessage}</p>` : nothing}
     ${retry ? retrySecurityRead(c, app.passkeys) : nothing}
     ${app.passkeys.passkeys.length ? html`<ul class="passkey-list">${app.passkeys.passkeys.map((passkey, index) => {
       const name = passkey.providerName ?? c.passkeyUnnamed.replace('{number}', String(index + 1));
