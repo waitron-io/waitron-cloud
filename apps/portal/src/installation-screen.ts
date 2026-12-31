@@ -347,7 +347,7 @@ export function installationScreen(app:PortalApp){
   ${list?businesses.map(group=>html`
     ${groups.size>1?html`<h2 class="business-name">${business(group[0]!.venue)}</h2>`:nothing}
     <wt-card class="venue-group"><section>${repeat(group,row=>row.venue.installationId,venueLink)}</section></wt-card>`):repeat(venues,i=>i.installationId,i=>html`<article class="installation">
-    ${section&&venueSections(i).includes(section)?section==='reports'?content(i):html`<wt-card>${content(i)}</wt-card>`:summary(i)}
+    ${section&&venueSections(i).includes(section)?section==='reports'||section==='remote-access'?content(i):html`<wt-card>${content(i)}</wt-card>`:summary(i)}
   </article>`)}
   ${controller.loaded&&venueId&&!venues.length?html`<wt-button .disabled=${disabled} @click=${refresh}>${c.refreshStatus}</wt-button>`:nothing}
  </section>`;

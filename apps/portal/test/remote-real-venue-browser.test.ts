@@ -91,8 +91,13 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   try{
    const language=locale==='en'?0:1,c=translations[locale],panel=page.locator('.remote-setup');
    assert.deepEqual(await says(),[locale==='en'?'Working':'Funcionando']);
+   const line=panel.locator(':scope > [role=status] > p');
+   assert.equal(await line.locator('dashboard-status-dot').count(),0);
    installation.overview.remoteTrouble=true;
    assert.deepEqual(await says(),[locale==='en'?'Not working':'No funciona',reasons.guests[language]]);
+   assert.equal(await line.evaluate(p=>!!p.closest('wt-card')),false,'the state belongs under the title, outside the address card');
+   assert.equal(await line.locator('dashboard-status-dot[tone=warning]:visible').count(),1);
+   assert.equal(await line.locator('strong').innerText(),c.healthFailed);
    await panel.getByRole('heading',{name:locale==='en'?'Guests':'Clientes',exact:true}).waitFor();
    assert.equal(await panel.getByRole('heading',{name:c.remoteStaff,exact:true}).count(),0);
    assert.doesNotMatch(await panel.innerText(),/staff\.venue\.example/);

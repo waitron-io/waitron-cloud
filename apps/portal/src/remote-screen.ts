@@ -295,6 +295,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
  const refusalNavigation=r.error&&['remotePlanRequired','remoteSetupRequired','remoteTestOnly','remoteRevoked'].includes(r.error);
  const retry=opened&&!v&&!r.pending&&(!refusalNavigation||r.error==='remoteRevoked');
  return html`<div class="remote-setup">
+  ${state?html`<div role="status"><p>${working&&status==='healthFailed'?html`<dashboard-status-dot tone="warning"></dashboard-status-dot>`:nothing}<span><strong>${state}</strong></span>${reason?html` · <span>${c[reason]}</span>`:nothing}</p></div>`:nothing}
   ${r.error&&!r.failedAction&&!(r.error==='remoteRevoked'&&revokedAt)?html`<p id="remote-error" role="alert" tabindex="-1">${c[r.error]}</p>`:nothing}${permissionActions(app,r.error)}${r.notice?html`<p role="status">${c[r.notice]}</p>`:nothing}
   ${r.error==='pairEnrollment'||refusalNavigation||retry?html`<div class="snapshot-actions">
   ${r.error==='pairEnrollment'?html`<a class="tap-link" href="/account/settings" @click=${(event: MouseEvent) => app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:nothing}
@@ -304,7 +305,6 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
   ${retry?openAgain():nothing}
   </div>`:nothing}
   ${!opened||r.pending&&!r.checkingAddress&&!r.checkedAddress?html`<p role="status">${c.wait}</p>`:nothing}
-  ${state?html`<div role="status"><p><span>${state}</span>${reason?html` · <span>${c[reason]}</span>`:nothing}</p></div>`:nothing}
   ${menuPlanRequired?nothing:trial}
   ${menu?.state==='off'&&!menuPlanRequired?html`<p hidden role="status" tabindex="-1" id=${menuStatusId}>${c.guestMenuAllowed}</p>`
    :menu?html`<section aria-label=${c.guestMenuTitle}><h2>${c.guestMenuTitle}</h2>
@@ -321,7 +321,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
      app.readOlderList();
    }}>${c.guestMenuEnable}</wt-button></wt-form-actions>`}
   </section>`:nothing}
-  ${v?.names&&!v.connectedRequired?html`${staffFixed?nothing:html`<p>${c.remotePrivacy}</p>`}
+  ${v?.names&&!v.connectedRequired?html`<wt-card>${staffFixed?nothing:html`<p>${c.remotePrivacy}</p>`}
    ${shown.map(kind=>{
     const name=v.names![kind],heading='remote-name-'+kind;
     const notice=c.remoteRecordMoved.replace('{hostname}',name.current).replace('{target}',name.assigned);
@@ -340,6 +340,6 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
    })}
    ${staffFixed?nothing:html`<wt-disclosure><span slot="heading">${c.remoteLan}</span><p>${c.remoteLanHelp}</p><p>${c.remoteLanTest}</p></wt-disclosure>`}
    ${v.revoked?nothing:publicPanel&&own?html`<div class="own-domain">${domainForm()}</div>`:staffFixed?domainForm():html`${kinds.length>1?html`<div class="business-choice"><label for="remote-kind">${c.remoteWhich}</label><select id="remote-kind" .value=${r.kind} ?disabled=${disabled} @change=${(e:Event)=>r.choose((e.target as HTMLSelectElement).value as RemoteKind)}><option value="staff">${c.remoteStaff}</option><option value="public">${c.remotePublic}</option></select></div>`:nothing}
-    ${domainForm()}`}`:nothing}
+    ${domainForm()}`}</wt-card>`:nothing}
  </div>`;
 }

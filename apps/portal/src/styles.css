@@ -174,7 +174,7 @@ button:disabled { cursor: default; opacity: .6; }
 #account-businesses :is(h3,strong,dd) { overflow-wrap: anywhere; }
 
 .installation { border-block-start: 1px solid var(--wt-color-border); margin-block: 1rem; padding-block: .75rem; }
-.installation:has(> .restaurant-cards, > .sent-reports, > wt-card) { border: 0; padding: 0; margin: 0; }
+.installation:has(> .restaurant-cards, > .sent-reports, > .remote-setup, > wt-card) { border: 0; padding: 0; margin: 0; }
 .restaurant-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
 .backup-list > :has(+ wt-banner) { border-bottom: 1px solid var(--wt-color-border); }
 .backup-list > wt-banner { display: block; margin-block: 1rem; }
@@ -369,7 +369,7 @@ section > .venue-link strong { min-width: min(30%, 9rem); }
 .fact-label, .fact-value { display: block; overflow-wrap: anywhere; }
 .fact-label { color: var(--wt-color-text-muted); }
 .fact-value { min-height: 1lh; font-size: 1rem; font-weight: 600; }
-.fact-value dashboard-status-dot { vertical-align: middle; }
+.fact-value dashboard-status-dot, .remote-setup > [role=status] dashboard-status-dot { vertical-align: middle; }
 .venue-fact wt-icon { flex: none; color: var(--wt-color-text-muted); }
 a.venue-fact:hover .fact-value { color: var(--wt-color-primary); }
 .restaurant-cards > wt-card > wt-disclosure, .billing-tax > wt-disclosure {
@@ -384,8 +384,8 @@ a.venue-fact:hover .fact-value { color: var(--wt-color-primary); }
 .tap-link wt-icon { color: inherit; }
 .venue-link wt-icon { --wt-font-size-md: 1.25rem; }
 .tap-link:has(+ .restaurant-title) wt-icon { --wt-font-size-md: 1.25rem; }
-.installation > wt-card > :is(p, .remote-setup):first-child, .installation > wt-card > :is(section, .venue-details, .remote-setup) > p:first-child,
-.installation > wt-card > .remote-setup > [role=status]:first-child > p:first-child, .installation > wt-card > .venue-details > dl:first-child { margin-block-start: 0; }
+.installation > wt-card > p:first-child, .installation > wt-card > :is(section, .venue-details) > p:first-child,
+.remote-setup > [role=status]:first-child > p:first-child, .installation > wt-card > .venue-details > dl:first-child { margin-block-start: 0; }
 .installation :is(h2,h3) { font-size: 1rem; }
 :is(.restaurant-cards, .billing-tax) wt-disclosure::part(section) { padding: 0; }
 .restaurant-cards wt-disclosure::part(header) {
