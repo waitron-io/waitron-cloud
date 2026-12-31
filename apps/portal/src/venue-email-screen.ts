@@ -19,7 +19,10 @@ export function venueEmailPage(app:PortalApp,stopped:boolean){
    ${session.kind==='authenticated'&&session.billingTrialAvailable?html`<a class="tap-link" href="/account/billing" @click=${(event:MouseEvent)=>app.follow(event,'/account/billing')}>${c.billing}</a>`:nothing}`;
  }
  if(r.error&&!r.failedAction)return html`<p id="remote-error" role="alert" tabindex="-1">${c[r.error]}</p>
-  <wt-button .disabled=${r.pending||!!r.waiting} @click=${()=>void r.load()}>${c.retry}</wt-button>`;
+  <wt-button .disabled=${r.pending||!!r.waiting} @click=${async()=>{
+   const view=await r.load();
+   if(view&&view===r.view&&document.activeElement===document.body)app.root.querySelector<HTMLElement>('#venue-email-reply')?.focus();
+  }}>${c.retry}</wt-button>`;
  if(!v&&r.pending)return html`<p role="status">${c.wait}</p>`;
  if(!v?.venueEmail)return html`<p role="status">${c.venueEmailUnavailable}</p>`;
  return venueEmailScreen(app,v.venueEmail,app.installations.pending||r.pending||!!r.waiting);

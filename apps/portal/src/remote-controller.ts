@@ -155,7 +155,9 @@ export class RemoteController {
   this.close();
   this.#emailPage=emailPage;
   this.addressLabel=venueName.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-/,'').slice(0,63).replace(/-$/,'');
-  this.installationId=id;this.kind=real?'public':'staff';await this.load();this.#changed();
+  this.installationId=id;this.kind=real?'public':'staff';
+  if(emailPage&&this.waiting)this.error='limited';else await this.load();
+  this.#changed();
  }
  choose(kind:RemoteKind){if(this.pending)return;this.kind=kind;this.edit(this.ownDomain(kind)??'');}
  edit(value:string){this.verificationError=undefined;this.hostname=value;this.confirmation=undefined;this.error=undefined;this.notice=undefined;this.#changed();}

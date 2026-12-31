@@ -195,7 +195,7 @@ for(const entry of ['ineligible during claim','late verification','domain confli
       assert.equal(await reply.count(),0);
       assert.equal(await page.getByText(c.venueEmailFailed,{exact:true}).count(),0);
       const choose=entry==='limited choice';
-      await page.route('**/remote-access/'+(choose?'claim-name':'check-name'),route=>route.fulfill({status:429,json:{error:'rate_limited'}}));
+      await page.route('**/remote-access/'+(choose?'claim-name':'check-name'),route=>route.fulfill({status:429,headers:{'retry-after':'2'},json:{error:'rate_limited'}}));
       await field.fill('casa');
       await page.locator('#address-check').click();
       if(choose)await dialog.getByRole('button',{name:c.addressChoose}).click();
@@ -203,6 +203,15 @@ for(const entry of ['ineligible during claim','late verification','domain confli
       await page.getByText(c.limited,{exact:true}).waitFor();
       assert.equal(await row.getByRole('alert').count(),1);
       assert.ok(await row.getByRole('alert').evaluate(line=>line.matches(':focus')));
+      if(!choose){
+        await navigate(emailPage);
+        const retry=page.getByRole('button',{name:c.retry,exact:true});
+        assert.equal(await page.getByText(c.venueEmailUnavailable,{exact:true}).count(),0);
+        assert.ok(await retry.isDisabled());
+        await retry.click({timeout:5000});
+        await reply.waitFor();
+        assert.ok(await reply.evaluate(input=>input.matches(':focus')));
+      }
       return;
     }
     if(entry==='invalid name'||entry==='taken name'){
