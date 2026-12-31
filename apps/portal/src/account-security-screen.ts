@@ -30,7 +30,7 @@ export function accountSecurityScreen(app: PortalApp) {
     const open = kind === 'email' ? emailOpen : editing.password;
     return factRow(app, undefined, c[kind], false, value, undefined,
       html`<wt-button id=${'edit-' + kind} aria-controls=${kind + '-fields'} aria-expanded=${String(open)}
-        aria-label=${`${c.changeSetting} · ${c[kind]}`} .disabled=${kind === 'email' && !!app.link.emailChangeToken}
+        aria-label=${`${c.changeSetting} · ${c[kind]}`} .disabled=${(app.security.pending && credentialFeedback === kind) || (kind === 'email' && !!app.link.emailChangeToken)}
         @click=${() => { editing[kind] = !open; app.draw(); }}>${c.changeSetting}</wt-button>`);
   };
   const count = app.security.sessions.length;
@@ -46,7 +46,7 @@ export function accountSecurityScreen(app: PortalApp) {
       ${row('email', session.kind === 'authenticated' ? session.email : undefined)}
       <div id="email-fields" ?hidden=${!emailOpen}>
       ${credentialFeedback==='verify'&&!app.security.error?feedback:nothing}
-      ${app.link.emailChangeToken ? html`<p>${c.emailChangeConfirm}</p><wt-form-actions class="in-place" .error=${refusal('verify')}><wt-button .disabled=${!app.security.loadAttempted||app.security.pending||!!app.security.waiting}
+      ${app.link.emailChangeToken ? html`<p>${c.emailChangeConfirm}</p><wt-form-actions class="in-place" .error=${refusal('verify')}><wt-button .loading=${app.security.pending && credentialFeedback === 'verify'} .disabled=${!app.security.loadAttempted||app.security.pending||!!app.security.waiting}
         @click=${()=>{void app.changeCredentials('verify');}}>${c.emailChangeVerify}</wt-button></wt-form-actions>`:nothing}
       <wt-input name="newAccountEmail" .type=${'email'} .autocomplete=${'email'} .label=${c.newEmail}
         .error=${fieldError.email?c[fieldError.email]:''} .value=${app.security.newEmail} .disabled=${busy}

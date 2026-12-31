@@ -218,10 +218,11 @@ for(const status of [502,503,504])test('an unreadable password reply checks the 
   assert.equal(c.error,'credentialChangeUncertain');
 });
 
-test('a repeated email confirmation shows uncertainty at sign-out when the session ended',async()=>{
+for(const lost of [false,true])test('a '+(lost?'lost':'repeated')+' email confirmation shows uncertainty at sign-out when the session ended',async()=>{
   const paths:string[]=[],notices:string[]=[];
   const c=new AccountSecurityController(()=>{},()=>notices.push(c.notice??''),async path=>{
     paths.push(path);
+    if(lost&&path==='/security/email/verify')return {ok:false,status:0,code:'network_error',retryAfterMs:0};
     return {ok:false,status:401,code:'unauthenticated',retryAfterMs:0};
   });
   c.account('owner');

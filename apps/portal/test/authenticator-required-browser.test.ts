@@ -49,8 +49,13 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
 
       if(login)await page.locator('input[name=factorProof]').fill('123456');
       if(flow.active)await page.locator('#edit-authenticator').click();
+      else {
+       await page.getByText(c.factorOff,{exact:true}).waitFor();
+       assert.equal(await page.getByText(c.factorIntro,{exact:true}).isVisible(),false);
+      }
       await page.getByRole('button',{name:flow.active?c.factorReplace:c.factorEnable,exact:true}).click();
       await page.locator('input[name=factorConfirmation]').waitFor();
+      await page.getByText(c.factorIntro,{exact:true}).waitFor();
      }
 
      if(flow.action==='activate')await page.locator('input[name=factorConfirmation]').fill(flow.missing==='confirmation'?' \t ':'654 321');
@@ -58,7 +63,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     if(login)await page.locator('input[name=factorProof]').fill(flow.missing==='proof'?' \t ':'123 456');
     writes.length=0;
     const label=login?c.factorVerify:flow.action==='begin'?(flow.active?c.factorReplace:c.factorEnable):flow.action==='remove'?c.factorRemove:flow.action==='regenerate'?c.factorRegenerate:c.factorActivate;
-    await page.getByRole('button',{name:label,exact:true}).click();
+    if(flow.action==='activate'&&flow.active)await page.locator('input[name=factorConfirmation]').press('Enter');
+    else await page.getByRole('button',{name:label,exact:true}).click();
     const message=flow.missing==='password'?c.requiredPassword:locale==='en'?'Enter your code.':'Introduce tu código.';
     const feedback=login?page.locator('.form-message'):page.locator('.authenticator wt-form-actions [role=alert]');
     // Signing in marks the code's own field; the red line holds only what the server refused.

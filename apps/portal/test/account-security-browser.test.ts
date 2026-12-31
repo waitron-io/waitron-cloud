@@ -46,10 +46,15 @@ test('password and verified email changes work in both languages, themes and wid
         assert.equal(await input.inputValue(),'Synthetic compromised password');
         await input.fill('');
         assert.equal(await input.getAttribute('aria-invalid'),'false');
-        await page.route('**/api/account/security/email',route=>route.fulfill({status:403,json:{error:'forbidden'}}),{times:1});
+        let locked=false;
+        await page.route('**/api/account/security/email',async route=>{
+          locked=await page.locator('#edit-email button').isDisabled() && await page.locator('#edit-password button').isEnabled();
+          await route.fulfill({status:403,json:{error:'forbidden'}});
+        },{times:1});
         await page.getByLabel(c.newEmail,{exact:true}).fill(next);
         await page.locator('#change-email').click();
         await page.locator('wt-input[name=newAccountEmail] + wt-form-actions [data-error]:focus').filter({hasText:c.staffHistoryUnverified}).waitFor();
+        assert.equal(locked,true,'the email step cannot fold while saving');
         assert.equal(await page.getByLabel(c.newEmail,{exact:true}).inputValue(),next);
       }
       await page.getByLabel(c.newEmail,{exact:true}).fill(next);await page.getByLabel(c.newEmail,{exact:true}).press('Enter');
@@ -82,9 +87,17 @@ test('password and verified email changes work in both languages, themes and wid
         }
         await page.screenshot({path:new URL(`../dist/credential-change-${locale}-${colorScheme}-${width}.png`,import.meta.url).pathname,fullPage:true});
         trace.stage('confirm new email');
+        if(holdReads){
+          await page.route('**/api/account/security/email/verify',async route=>{
+            assert.ok((await route.fetch()).ok());
+            assert.equal(await confirm.getAttribute('aria-busy'),'true');
+            await route.abort();
+          },{times:1});
+        }
         await confirm.click();
         trace.stage('wait for sign-in heading');
         await page.getByRole('heading',{name:c.login,exact:true}).waitFor();
+        if(holdReads)await page.getByText(c.credentialChangeUncertain,{exact:true}).waitFor();
       } catch(error) {
         await failPortalWait(page,trace,`changed-email sign-in ${locale} ${colorScheme} ${width}`,error,details=>t.diagnostic(details));
       } finally {

@@ -159,8 +159,8 @@ button:disabled { cursor: default; opacity: .6; }
 .account-settings h2 { font-size: var(--wt-font-size-xl); margin-block: 0 var(--wt-space-3); }
 .account-settings section h3 { font-size: var(--wt-font-size-lg); margin-block: var(--wt-space-5) var(--wt-space-2); }
 .account-settings .venue-fact h3 { font: inherit; margin: 0; }
-.account-settings .passkeys > .venue-fact { flex-wrap: wrap; gap: var(--wt-space-2); }
-.passkeys > .venue-fact .in-place { flex: 1 1 8rem; min-width: 0; margin: 0; }
+.account-settings :is(.passkeys, .authenticator) > .venue-fact { flex-wrap: wrap; gap: var(--wt-space-2); }
+:is(.passkeys, .authenticator) > .venue-fact .in-place { flex: 1 1 8rem; min-width: 0; margin: 0; }
 .passkeys .fact-value:empty { display: none; }
 .sessions summary::-webkit-details-marker { display: none; }
 .sessions summary > :is(.view-devices, .hide-devices) { color: var(--wt-color-primary); font-weight: 600; }

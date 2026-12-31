@@ -180,7 +180,7 @@ export class PortalApp {
       const credentialNotice=this.security.notice;
       if(credentialNotice==='credentialChangeUncertain'){
         this.session.dispose();this.session=this.#session();
-        // The password check has already read a 401 for this session.
+        // The credential check has already read a 401 for this session.
         this.session.state={kind:'anonymous'};
         this.#sessionChanged(this.session.state);
         this.notice=credentialNotice;this.draw();return;

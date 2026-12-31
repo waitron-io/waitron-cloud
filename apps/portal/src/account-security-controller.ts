@@ -111,16 +111,16 @@ export class AccountSecurityController {
     const result=await this.#request<void>(`/security/${kind==='verify'?'email/verify':kind}`,body);
     if(generation!==this.#generation)return;
     // A retry can get 401 because the first password change or email confirmation ended the session.
-    if(!result.ok&&(
-      kind!=='email'&&result.status===401&&result.code==='unauthenticated'||
-      kind==='password'&&(result.status===0||result.status>=500&&result.code==='unexpected_response')
+    if(!result.ok&&kind!=='email'&&(
+      result.status===401&&result.code==='unauthenticated'||
+      result.status===0||result.status>=500&&result.code==='unexpected_response'
     )){
       const session=await this.#request<{accountId:string}>('/session');
       if(generation!==this.#generation)return;
       this.pending=false;
       if(session.ok&&session.value.accountId===this.#account)this.error='requestFailed';
       else{
-        this.newPassword='';
+        if(kind==='password')this.newPassword='';
         if(!session.ok&&session.status===401){this.notice='credentialChangeUncertain';this.#sessionEnded('signedOut');}
         else this.error='credentialChangeUncertain';
       }
