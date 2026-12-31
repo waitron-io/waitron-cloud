@@ -343,7 +343,10 @@ ten minutes. A first passkey or app made during the sign-in also counts as the p
 sends its signed venue details after redeeming a short-lived Cloud code. Cloud
 files a new venue and preserves the matching business's billing address. If the
 account has one business in the venue's country with no tax number and no
-venues, Cloud uses that business and saves the signed tax number. Use
+venues, Cloud uses that business and saves the signed tax number. If neither
+a match nor a blank business is available, Cloud creates a business in its own
+group. An existing transfer offer for another group stays valid. See the
+[setup transfer test](../packages/account-http/test/pairing.test.ts). Use
 [the test configuration](local-pairing.md#connect-an-installed-test-box-with-cloud-sign-in)
 to enable the account service for the box you are testing.
 

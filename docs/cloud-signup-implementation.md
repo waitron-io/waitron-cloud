@@ -3,6 +3,16 @@
 You can create a Cloud account independently of a venue. Use the
 bilingual portal to verify your email and set your password.
 
+## Before releasing migration 155 to es.waitron.io
+
+Ask the owner to run this read-only check before release. If the count is above zero,
+hold the release. Migration 155 refuses groups that contain several businesses.
+See the shared groups upgrade case in [owner-transfer.test.ts](../packages/registration/test/owner-transfer.test.ts).
+
+```sql
+SELECT count(*) FROM (SELECT organisation_id FROM legal_businesses GROUP BY organisation_id HAVING count(*) > 1) AS shared;
+```
+
 ## Journey and boundary
 
 1. Supply your email address. The backend commits a verification request and an
@@ -76,9 +86,8 @@ one from the list.
 You can register a business before you connect a venue. Choose **Add business**
 and enter its legal name and tax ID. The window shows the country this Cloud serves.
 
-Businesses in the same group transfer together. If you can add a business to
-more than one group, choose which group it joins. Each choice lists the
-businesses already in that group.
+Each business stands alone. If you have two businesses and transfer one,
+you keep the other and its venues.
 
 Retrying the same details keeps one business. Cloud refuses conflicting details
 for an existing tax ID. If your account has just one business with no venues
@@ -87,13 +96,10 @@ and no tax ID, enter its existing legal name and its tax ID to fill the gap.
 ## Hand over an existing business
 
 When someone else takes over your business, open **Business**. If you see
-**Businesses**, choose the business from the list. Choose **Transfer business**
-for a single business. If several go together, the button tells you how many.
-For example, if you own three and two go together, choose **Transfer 2 businesses**.
-You see **Transfer all businesses** when all three go together.
+**Businesses**, choose the business from the list. Choose **Transfer business**.
 
-Enter the recipient’s email and press **Continue**. Check the address and
-every business and venue in the window. You lose access to all of them when
+Enter the recipient’s email and press **Continue**. Check the address, the
+business and its venues in the window. You lose access to them when
 the recipient accepts. Cloud also clears each venue’s email address and email
 domain and removes the payment method and the choice of paid plan.
 Press **Send transfer** to confirm.
@@ -102,18 +108,16 @@ that check.
 
 The recipient has 24 hours to **Accept** or **Refuse**. You can withdraw a
 pending offer with **Cancel transfer**. Each choice asks for confirmation.
-The invitation email lists the businesses in the offer.
-It does not tell you whether that address has an account.
-If you add a business to the set after sending the invitation, the recipient
-can’t accept it. You can cancel the offer and send a new one.
-Filling in details for a business already on the invitation still allows acceptance.
+The invitation email names the business. It does not tell you whether
+that address has an account. If you add another business while the offer
+is open, you keep it when the recipient accepts.
 For past offers, you see the other person’s email address and the invitation date.
 
 To accept, the recipient signs in and reviews the offer on the first page.
 They need a passkey or an authenticator app. Activating an app ends their
 session, so they save their recovery codes and sign in again before accepting.
-When they accept, they become the sole owner of all the businesses in the offer.
-You lose access to those businesses and keep access to the others. The venue’s paired
+When they accept, they become the sole owner of the business.
+You keep access to your other businesses. The venue’s paired
 machines keep their existing access.
 Old support approvals are revoked; translation consent and
 queued or running translation work stop. Handing the business back does not

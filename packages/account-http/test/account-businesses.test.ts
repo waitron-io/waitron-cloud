@@ -51,7 +51,7 @@ test('Account lists venue-free businesses and uses one record for matching tax n
   const {organisations, businesses} = await (await request()).json() as {
     organisations: {name: string}[]; businesses: {legalName: string; taxNumber: string | null}[];
   };
-  assert.equal(organisations[0]?.name, 'Test Group');
+  assert.deepEqual(organisations.map(o => o.name).sort(), ['Second SL', 'Test Group']);
   assert.deepEqual(businesses.map(b => b.legalName).sort(), ['Original SL', 'Second SL']);
   assert.match(businesses.find(b => b.legalName === 'Second SL')!.taxNumber!, /^(ES-0123|es 0123)$/);
   const rename = await request('/organisations/rename', {organisationId: owner.organisationId, name: 'New Group'});
@@ -90,14 +90,17 @@ test('An exact retry keeps the original group and a different name still conflic
   await db.pool.query("INSERT INTO organisations(id,name) VALUES($1,'Second Group')", [secondGroup]);
   await db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner,can_register_venues) VALUES($1,$2,true,true)',
     [owner.accountId, secondGroup]);
-  assert.equal((await request('/businesses', {...details, organisationId: owner.organisationId})).status, 200);
+  const first = await request('/businesses', details);
+  assert.equal(first.status, 200);
+  const original = (await first.json()).businesses.find((b: {taxNumber: string}) => b.taxNumber === details.taxNumber);
+  assert.notEqual(original.organisationId, owner.organisationId);
   const sameTax = await request('/businesses', {...details, organisationId: secondGroup});
   const differentName = await request('/businesses', {...details, organisationId: owner.organisationId, legalName: 'Another SL'});
   assert.equal(differentName.status, 409);
   assert.deepEqual(await differentName.json(), {error: 'business_match_ambiguous'});
   assert.equal(sameTax.status, 200);
   const {businesses} = await sameTax.json() as {businesses: {organisationId: string; taxNumber: string | null}[]};
-  assert.deepEqual(businesses.filter(b => b.taxNumber === details.taxNumber).map(b => b.organisationId), [owner.organisationId]);
+  assert.deepEqual(businesses.filter(b => b.taxNumber === details.taxNumber).map(b => b.organisationId), [original.organisationId]);
 });
 
 test('Registering the business named during signup completes its existing record', async () => {
@@ -109,7 +112,7 @@ test('Registering the business named during signup completes its existing record
     [{id: owner.legalBusinessId, taxNumber: 'ES-0123'}]);
 });
 
-test('An account without memberships names its first group after the first business', async () => {
+test('An account without memberships creates one group per business even on concurrent registration', async () => {
   const owner = await account();
   await db.pool.query('DELETE FROM organisation_memberships WHERE account_id=$1', [owner.accountId]);
   const request = requests(owner);
@@ -120,12 +123,11 @@ test('An account without memberships names its first group after the first busin
   ]);
   for (const reply of replies) assert.equal(reply.status, 200);
   const data = await (await request()).json() as {organisations: {name: string}[]; businesses: unknown[]};
-  assert.equal(data.organisations.length, 1);
-  assert.match(data.organisations[0]!.name, /^(Second|Third) SL$/);
+  assert.deepEqual(data.organisations.map(o => o.name).sort(), ['Second SL', 'Third SL']);
   assert.equal(data.businesses.length, 2);
   const membership = await db.pool.query("SELECT to_jsonb(m)->>'owner_since' AS owner_since FROM organisation_memberships m WHERE account_id=$1 AND is_owner", [owner.accountId]);
-  assert.equal(membership.rowCount, 1);
-  assert.ok(membership.rows[0].owner_since, 'the new group records when ownership started');
+  assert.equal(membership.rowCount, 2);
+  assert.ok(membership.rows.every(row => row.owner_since), 'the new group records when ownership started');
 });
 
 test('Business reads and writes respect ownership and recovery scope', async () => {

@@ -149,15 +149,14 @@ you keep if registration fails. The [keyboard checks](../apps/portal/test/venue-
 cover skipping the menu and adding a business with Enter after you choose which businesses it joins.
 The [Account API checks](../packages/account-http/test/account-businesses.test.ts)
 cover exact retries across groups and registration during an offer.
-The [pairing checks](../packages/account-http/test/pairing.test.ts) cover refusal
-at acceptance after a new business joins through **Add business** or setup.
-Automatic Go live puts a new business in its own group, so an earlier offer of
-the practice group still works and the sender keeps the new business. Separate
-groups for **Add business** and setup remain open (D846).
+The [pairing checks](../packages/account-http/test/pairing.test.ts) cover
+adding a business through **Add business**, setup or automatic Go live during
+a transfer. The sender keeps the new business when the recipient accepts.
+D846 still needs the transfer and billing checks for duplicate tax IDs and the portal changes.
 [Box recovery](../packages/registration/test/owner-recovery.test.ts) restores your
 current memberships across businesses once you enrol again.
-Migration 153 leaves earlier businesses undated. The check cannot detect additions
-made before that migration.
+The [upgrade check](../packages/registration/test/owner-transfer.test.ts) covers
+refusing shared groups before enforcing one business per group.
 The [handover checks](../apps/portal/test/owner-transfer-browser.test.ts) cover naming
 the businesses that transfer together. The local [Activity history test](../apps/portal/test/staff-history-browser.test.ts)
 checks the venue or business name and who acted in each entry. The local

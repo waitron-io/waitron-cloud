@@ -1,4 +1,4 @@
-import {createDemoOrganisation, createFirstOrganisation, fillBlankBusinessTaxNumber, lockBlankBusiness, lockOwnedOrganisations, matchingTaxBusinesses} from './account-businesses.ts';
+import {createAdditionalOrganisation, createFirstOrganisation, fillBlankBusinessTaxNumber, lockBlankBusiness, lockOwnedOrganisations, matchingTaxBusinesses} from './account-businesses.ts';
 import {hasSignInMethod} from './account-recovery-codes.ts';
 import {createHash, randomBytes, randomUUID} from 'node:crypto';
 import {IDLE_TIMEOUT_MS, resolveSession, type SessionCredentials} from '@waitron-cloud/identity';
@@ -169,7 +169,7 @@ async function requireVerifiedAccount(client: PoolClient, accountId: string) {
 async function businessForDemo(client: PoolClient, accountId: string, countryCode: string): Promise<Business> {
   if ((await client.query('SELECT 1 FROM venues WHERE demo_account_id=$1', [accountId])).rowCount)
     throw new PairingError('binding_conflict');
-  const organisationId = await createDemoOrganisation(client, accountId, demoLegalName);
+  const organisationId = await createAdditionalOrganisation(client, accountId, demoLegalName);
   if (!organisationId) throw new PairingError('permission_denied');
   const legalBusinessId = randomUUID();
   await client.query('INSERT INTO legal_businesses(id,organisation_id,name,country_code) VALUES ($1,$2,$3,$4)',
@@ -182,17 +182,16 @@ async function businessForVenue(client: PoolClient, accountId: string, countryCo
   const matches = await matchingTaxBusinesses(client, organisations.map(o => o.id), countryCode, taxNumber);
   if (matches.length > 1) throw new RegistrationError('business_match_ambiguous');
   if (matches[0]) return {organisationId: matches[0].organisation_id, legalBusinessId: matches[0].id};
-  if (organisations.length > 1) throw new RegistrationError('business_match_ambiguous');
-  let organisationId = organisations[0]?.id;
-  if (organisationId) {
+  if (organisations.length === 1) {
+    const organisationId = organisations[0]!.id;
     const blank = await lockBlankBusiness(client, accountId, organisationId, countryCode);
     if (blank && await fillBlankBusinessTaxNumber(client, blank.id, taxNumber || null)) {
       return {organisationId, legalBusinessId: blank.id};
     }
-  } else {
-    organisationId = await createFirstOrganisation(client, accountId, legalName);
-    if (!organisationId) throw new PairingError('permission_denied');
   }
+  const create = organisations.length ? createAdditionalOrganisation : createFirstOrganisation;
+  const organisationId = await create(client, accountId, legalName);
+  if (!organisationId) throw new PairingError('permission_denied');
   const legalBusinessId = randomUUID();
   await client.query(`INSERT INTO legal_businesses(id,organisation_id,name,country_code,tax_number)
     VALUES ($1,$2,$3,$4,$5)`, [legalBusinessId, organisationId, legalName, countryCode, taxNumber || null]);

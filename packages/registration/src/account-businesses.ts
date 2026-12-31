@@ -59,7 +59,7 @@ export async function createFirstOrganisation(client: PoolClient, accountId: str
   return insertOwnedOrganisation(client, accountId, name);
 }
 
-export async function createDemoOrganisation(client: PoolClient, accountId: string, name: string) {
+export async function createAdditionalOrganisation(client: PoolClient, accountId: string, name: string) {
   const account = await client.query('SELECT id FROM cloud_accounts WHERE id=$1 AND recovery_organisation_id IS NULL', [accountId]);
   if (!account.rowCount) return undefined;
   return insertOwnedOrganisation(client, accountId, name);
@@ -115,9 +115,6 @@ export class AccountBusinessStore {
       const organisations = await lockOwnedOrganisations(client, accountId);
       const selected = details.organisationId;
       if (selected && !organisations.some(org => org.id === selected)) throw new IdentityError('permission_denied');
-      if (!selected && organisations.length > 1) throw new RegistrationError('business_match_ambiguous');
-      const organisationId = selected ?? organisations[0]?.id ?? await createFirstOrganisation(client, accountId, name);
-      if (!organisationId) throw new IdentityError('permission_denied');
       const matches = await matchingTaxBusinesses(client, organisations.map(org => org.id), country, taxNumber);
       const match = matches[0];
       if (match) {
@@ -126,9 +123,17 @@ export class AccountBusinessStore {
         }
         return;
       }
-      await client.query('UPDATE organisations SET name=$2 WHERE id=$1 AND name IS NULL', [organisationId, name]);
-      const blank = await lockBlankBusiness(client, accountId, organisationId, country);
-      if (blank?.name === name && await fillBlankBusinessTaxNumber(client, blank.id, taxNumber)) return;
+      if (organisations.length === 1) {
+        const id = organisations[0]!.id;
+        const blank = await lockBlankBusiness(client, accountId, id, country);
+        if (blank?.name === name && await fillBlankBusinessTaxNumber(client, blank.id, taxNumber)) {
+          await client.query('UPDATE organisations SET name=$2 WHERE id=$1 AND name IS NULL', [id, name]);
+          return;
+        }
+      }
+      const create = organisations.length ? createAdditionalOrganisation : createFirstOrganisation;
+      const organisationId = await create(client, accountId, name);
+      if (!organisationId) throw new IdentityError('permission_denied');
       await client.query(`INSERT INTO legal_businesses(id,organisation_id,name,country_code,tax_number)
         VALUES ($1,$2,$3,$4,$5)`, [randomUUID(), organisationId, name, country, taxNumber]);
     });
