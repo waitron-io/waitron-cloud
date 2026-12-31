@@ -30,7 +30,9 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
         '/account/settings': c.account, '/account': c.venueTitle+' · '+id.slice(0,8), '/account/venues': c.venueTitle+' · '+id.slice(0,8), [remote]: c.remoteAccess, [backups]: c.snapshotHistory, '/account/billing': c.billing,
       };
       for(const route of ['/login','/signup','/signup#token='+'a'.repeat(43),'/receive-business','/forgot-password','/reset-password#token='+'b'.repeat(43),'/reset-password','/report','/contact',...Object.keys(headings)]) {
-        await page.goto(f.origin+route);await page.locator('wt-card').first().waitFor();
+        await page.goto(f.origin+route);
+        if (route === remote) await page.locator('.remote-setup').getByRole('button', {name: c.remoteSetup, exact: true}).waitFor();
+        else await page.locator('wt-card').first().waitFor();
         if (route === '/receive-business') await page.getByRole('link', {name: c.accountLink, exact: true}).waitFor();
         if (route in headings) {
           await page.getByRole('heading', {level: 1, name: headings[route], exact: true}).waitFor();
@@ -68,7 +70,6 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
           await openVenueSection(page,'diagnostics');
           await page.getByRole('button', {name: c.diagnosticDownload, exact: true}).waitFor();
         }
-        if (route === remote) await page.locator('.remote-setup').getByRole('button', {name: c.remoteSetup, exact: true}).waitFor();
         if (route === '/account/billing') await page.getByText(c.billingEmpty, {exact: true}).waitFor();
         await page.evaluate(axe.source);
         const violations=await page.evaluate(async()=> (await window.axe.run(document)).violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)})));
