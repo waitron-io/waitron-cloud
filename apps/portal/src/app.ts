@@ -480,7 +480,7 @@ export class PortalApp {
     // An open venue names its own business, and a sole venue is about to open.
     const venueList = page === 'venues' && !venueId && this.installations.known && !this.#soleVenue;
     if (page === 'account' || page === 'staffHistory' || page === 'billing' || venueList || (this.path === '/connect' && this.pairing.loaded && !this.pairing.businesses.length))
-      void this.businesses.request('/businesses');
+      void this.businesses.request();
   }
   #offerPasskeys() {
     if (this.path !== '/login' || this.session.state.kind !== 'anonymous' || !this.passkeys.preferred || this.#passkeyOffered || this.factorCodes.length || this.setupPairing) return;
@@ -1676,7 +1676,7 @@ export class PortalApp {
     const businesses=()=>this.businesses.data?.businesses.filter(b=>b.organisationId===organisationId);
     const ids=()=>businesses()?.map(b=>b.id).sort().join(',');
     let listed:string|undefined;
-    const load=()=>{void this.businesses.request('/businesses');void venues.load();};
+    const load=()=>{void this.businesses.request();void venues.load();};
     load();
     const failure=()=>venues.error??this.businesses.error;
     const unmatched=()=>venues.installations.some(v=>v.organisationId===organisationId&&!businesses()?.some(b=>b.id===v.legalBusinessId));
@@ -1705,7 +1705,7 @@ export class PortalApp {
   }
   askTransferDecision(opener:HTMLElement,offer:OwnerTransfer,action:'accept'|'cancel'){
     const accept=action==='accept',refuse=!accept&&offer.incoming;
-    const businesses=offeredNames(offer);
+    const businesses=offeredNames(offer,this.locale);
     void openAction(this,{name:accept?'transfer-accept':refuse?'transfer-refuse':'transfer-cancel',
       ask:true,opener,proof:accept?'enrolled':'any',danger:!accept,
       verifyHeading:()=>accept?this.copy.verifyAcceptTransfer:refuse?this.copy.verifyRefuseTransfer:this.copy.verifyCancelTransfer,

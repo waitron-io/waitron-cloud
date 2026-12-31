@@ -17,18 +17,13 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
     if (section && controller.error) focusRedLine(section);
   };
   const update = (form: HTMLFormElement, pressed = false) => {
-    const fields = [...form.querySelectorAll<WtInput | HTMLSelectElement>('wt-input, select')];
+    const fields = [...form.querySelectorAll<WtInput>('wt-input')];
     const empty = fields.filter(field => !field.value.trim());
     if (pressed && empty.length) form.dataset.attempted = 'true';
     const blocked = !!form.dataset.attempted && !!empty.length;
-    for (const field of fields) {
-      const invalid = blocked && empty.includes(field);
-      if (field instanceof HTMLSelectElement) field.ariaInvalid = invalid ? 'true' : null;
-      else field.invalid = invalid;
-    }
-    const unchanged = form.dataset.saved !== undefined && form.dataset.saved === fields[0]!.value.trim();
+    for (const field of fields) field.invalid = blocked && empty.includes(field);
     const button = form.querySelector('wt-button')!;
-    button.disabled = busy || blocked || unchanged;
+    button.disabled = busy || blocked;
     if (pressed) empty[0]?.focus();
     return button;
   };
@@ -39,11 +34,8 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
     const form = event.currentTarget as HTMLFormElement;
     update(form);
     if (!controller.error) return;
-    const rename = form.dataset.saved === undefined ? undefined : form.querySelector<HTMLInputElement>('[name=organisationId]')!.value;
-    if (controller.refusedRename === rename) {
-      controller.error = controller.refusedRename = undefined;
-      app.draw();
-    }
+    controller.error = undefined;
+    app.draw();
   };
   const enter = (event: KeyboardEvent) => {
     const form = event.currentTarget as HTMLFormElement;
@@ -56,53 +48,35 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
     const form = (event.currentTarget as HTMLElement).closest('form')!;
     if (!update(form, true).disabled) form.requestSubmit();
   };
-  const submit = (path: '/businesses' | '/organisations/rename') => async (event: SubmitEvent) => {
+  const submit = async (event: SubmitEvent) => {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;
     const body = Object.fromEntries(new FormData(form)) as Record<string, string>;
     const inputs = form.querySelectorAll<WtInput>('wt-input');
     for (const input of inputs) body[input.name] = input.value;
-    if (!await controller.request(path, body)) {
+    if (!await controller.request(body)) {
       focusError();
       return;
     }
-    if (path === '/businesses') {
-      delete form.dataset.attempted;
-      form.reset();
-      for (const input of inputs) input.value = '';
-      if (form.isConnected) update(form);
-    }
+    delete form.dataset.attempted;
+    form.reset();
+    for (const input of inputs) input.value = '';
+    if (form.isConnected) update(form);
     void app.transfers.load();
   };
 
   return html`<section id="account-businesses" aria-labelledby="businesses-heading">
     <h2 id="businesses-heading">${c.businessesTitle}</h2>
     ${!data ? html`<wt-form-actions class="in-place" .error=${error}>
-      <wt-button .disabled=${busy} @click=${async () => {await controller.request('/businesses'); focusError();}}>${c.retry}</wt-button>
+      <wt-button .disabled=${busy} @click=${async () => {await controller.request(); focusError();}}>${c.retry}</wt-button>
     </wt-form-actions>` : nothing}
-    ${data?.organisations.map(group => html`<div class="installation">
-      <h3>${group.name || c.unnamedOrganisation}</h3>
-      ${data.businesses.filter(b => b.organisationId === group.id).map(b => html`<div>
+    ${data?.businesses.map(b => html`<div class="installation">
         <strong>${b.legalName || c.unnamedBusiness}</strong>
         <dl class="details">${detailRow(c.businessTaxNumber, b.taxNumber ?? '—')}
           ${detailRow(c.businessCountry, b.countryCode ? countryNames.of(b.countryCode) : '—')}</dl></div>`)}
-      <form class="business-choice" data-saved=${group.name ?? ''} aria-label=${c.orgName + (group.name ? ' · ' + group.name : '')} @wt-change=${edit} @keydown=${enter} @submit=${submit('/organisations/rename')}>
-        <input type="hidden" name="organisationId" value=${group.id}>
-        <wt-input name="name" .label=${c.orgName} .value=${group.name ?? ''}
-          .maxlength=${200} required .disabled=${busy}></wt-input>
-        <wt-form-actions class="in-place" .error=${controller.refusedRename === group.id ? error : ''}>
-          <wt-button ${ref(sync)} @click=${save}>${c.businessSaveName}</wt-button>
-        </wt-form-actions>
-      </form>
-    </div>`)}
-    ${groups.length || data?.canStartOrganisation ? html`<form class="business-choice" aria-label=${c.businessRegister} @change=${edit} @wt-change=${edit} @keydown=${enter} @submit=${submit('/businesses')}>
+    ${groups.length || data?.canStartOrganisation ? html`<form class="business-choice" aria-label=${c.businessRegister} @wt-change=${edit} @keydown=${enter} @submit=${submit}>
       <h3>${c.businessRegister}</h3>
-      ${groups.length > 1 ? html`<label for="business-group">${c.chooseOrganisation}<span class="star" aria-hidden="true">*</span></label>
-        <select id="business-group" name="organisationId" required ?disabled=${busy}>
-          <option value="">${c.chooseOrganisation}</option>
-          ${groups.map(group => html`<option value=${group.id}>${group.name || c.unnamedOrganisation}</option>`)}
-        </select>` : groups[0] ? html`
-          ${groups[0].name ? html`<p class="help">${groups[0].name}</p>` : nothing}
+      ${groups[0] ? html`
           <input type="hidden" name="organisationId" value=${groups[0].id}>` : nothing}
       <wt-input id="business-name" name="legalName" .label=${c.legalName} .maxlength=${200}
         autocomplete="organization" required .disabled=${busy}></wt-input>
@@ -111,7 +85,7 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
       <dl class="details">${detailRow(c.businessCountry, countryNames.of(data!.countryCode))}</dl>
       <input type="hidden" name="countryCode" value=${data!.countryCode}>
       ${controller.added ? html`<p role="status">${c.businessAdded}</p>` : nothing}
-      <wt-form-actions class="in-place" .error=${controller.refusedRename ? '' : error}>
+      <wt-form-actions class="in-place" .error=${error}>
         <wt-button variant="primary" ${ref(sync)} @click=${save}>${c.businessRegister}</wt-button>
       </wt-form-actions>
     </form>` : nothing}

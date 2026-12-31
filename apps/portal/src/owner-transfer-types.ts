@@ -1,6 +1,6 @@
 export interface OwnerTransfer {id:string;organisationId:string;organisationName:string;businessNames?:string[];senderEmail:string;recipientEmail:string;expiresAt:string;state:'pending'|'accepted'|'cancelled'|'expired';incoming:boolean}
 /** What the offer hands over, by the businesses' own names. */
-export function offeredNames(offer:OwnerTransfer){return offer.businessNames?.join(', ')||offer.organisationName;}
+export function offeredNames(offer:OwnerTransfer,locale:string){return new Intl.ListFormat(locale).format(offer.businessNames??[]);}
 export interface OwnerTransferList {organisations:{id:string;name:string}[];offers:OwnerTransfer[]}
 const uuid=(value:unknown)=>typeof value==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
 export function validOwnerTransfer(value:unknown):value is OwnerTransfer {

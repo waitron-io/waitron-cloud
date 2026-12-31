@@ -174,6 +174,7 @@ test('the verified recovery chooser explains the existing A restriction in Engli
   try{
    const page=await context.newPage();page.setDefaultTimeout(6000);await page.goto(f.origin+'/reset-password#token='+token+'&lang='+locale);
    await page.getByRole('button',{name:locale==='en'?'Lost your sign-in method?':'¿Has perdido tu método de acceso?',exact:true}).click();await page.locator('#owner-recovery-venue').selectOption(box.installationId);
+   assert.equal((await page.locator("#owner-recovery-venue option:checked").innerText()).split(" · ").length,2);
    await setRecoveryScope(f.db.pool,box.accountId);
    await page.getByRole('button',{name:locale==='en'?'Request box approval':'Solicitar aprobación del servidor',exact:true}).click();
    await page.getByText(locale==='en'?'This account is limited to another business.':'Esta cuenta está limitada a otro negocio.',{exact:true}).waitFor();

@@ -29,6 +29,11 @@ test('existing-account handover completes in both languages, themes and widths',
    const address=page.getByLabel(c.email,{exact:true}),question=page.locator('.action-window');
    const sent:string[]=[];
    page.on('request',request=>{if(request.url().endsWith('/owner-transfers/create'))sent.push(request.url());});
+   await page.locator('#account-businesses').getByText('Ana SL', {exact:true}).waitFor();
+   await address.waitFor();
+   const names=locale==='en'?'Ana SL and Sol SL':'Ana SL y Sol SL';
+   assert.deepEqual(await page.locator('select[name=ownerTransferOrganisation] option').allTextContents(), [names]);
+   assert.ok((await page.locator('#owner-transfer-section > p').allTextContents()).some(line=>line.includes(names)));
    await address.fill(recipient.email);
    await address.press('Enter');
    await page.locator('.action-window [slot=cancel], #owner-transfer-section li').first().waitFor();
@@ -53,7 +58,7 @@ test('existing-account handover completes in both languages, themes and widths',
    await receiving.screenshot({path:new URL(`../dist/signed-in-receive-business-${locale}-${colorScheme}-${width}.png`,import.meta.url).pathname,fullPage:true});
    await accountLink.click();
    const incoming=receiving.locator('#owner-transfer-section');await incoming.getByRole('button',{name:c.accept,exact:true}).waitFor();await incoming.getByText(sender.email,{exact:true}).waitFor();
-   await incoming.getByText('Ana SL',{exact:true}).waitFor();await incoming.getByText('Sol SL',{exact:true}).waitFor();
+   await incoming.locator('ul ul').getByText('Ana SL',{exact:true}).waitFor();await incoming.locator('ul ul').getByText('Sol SL',{exact:true}).waitFor();
    assert.ok(await receiving.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    await incoming.screenshot({path:new URL(`../dist/handover-recipient-${locale}-${colorScheme}-${width}.png`,import.meta.url).pathname});
    await incoming.getByRole('button',{name:c.accept,exact:true}).click();
@@ -247,7 +252,7 @@ test('a new account without a handover can register its first business on Accoun
    await panel.getByLabel(c.legalName + '*',{exact:true}).fill('New Café');
    await panel.getByLabel(c.businessTaxNumber + '*',{exact:true}).fill('ES-0123');
    await panel.getByRole('button',{name:c.businessRegister,exact:true}).click();
-   await panel.getByRole('heading',{name:'New Café',exact:true}).waitFor();
+   await panel.getByText('New Café',{exact:true}).waitFor();
    await panel.getByRole('status').getByText(locale==='en'?'Business added.':'Negocio añadido.',{exact:true}).waitFor();
    assert.equal((await f.db.pool.query('SELECT count(*) FROM organisation_memberships m JOIN cloud_credentials c ON c.account_id=m.account_id WHERE c.email=$1 AND m.is_owner',[email])).rows[0].count,'1');
   }finally{await context.close();}

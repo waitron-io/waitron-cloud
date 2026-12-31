@@ -134,15 +134,6 @@ export class AccountBusinessStore {
     });
   }
 
-  async rename(token: string, csrf: string, organisationId: string, input: string) {
-    return this.#write(token, csrf, async (client, accountId) => {
-      const name = field(input, 200);
-      const result = await client.query(`UPDATE organisations o SET name=$3 FROM organisation_memberships m
-        WHERE o.id=$2 AND m.organisation_id=o.id AND ${ownedScope}`, [accountId, organisationId, name]);
-      if (!result.rowCount) throw new IdentityError('permission_denied');
-    });
-  }
-
   async #write(token: string, csrf: string, change: (client: PoolClient, id: string) => Promise<void>) {
     return transaction(this.#pool, async client => {
       // Take the account before the session, as setup does, to serialize first-group creation.

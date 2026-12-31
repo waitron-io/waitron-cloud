@@ -56,7 +56,7 @@ function validCountryFeatureRequests(data: Record<string, unknown>, votes: boole
 function validResult(path: string, value: unknown, status: number, body?: Record<string, unknown>): boolean {
   if(path==='/backups/download-range/start')return status===200&&validBackupRangeStage(value);
   if(path.startsWith('/owner-recovery/'))return status===200&&validOwnerRecoveryResult(path,value);
-  if (path === '/businesses' || path === '/organisations/rename') return status === 200 && validAccountBusinesses(value);
+  if (path === '/businesses') return status === 200 && validAccountBusinesses(value);
   if(path==='/owner-transfers')return status===200&&validOwnerTransferList(value);
   if(path==='/owner-transfers/create')return status===202&&!!value&&typeof value==='object'&&(value as {status?:unknown}).status==='accepted';
   if(path==='/owner-transfers/accept'||path==='/owner-transfers/cancel')return status===200&&validOwnerTransfer(value);
@@ -167,7 +167,7 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
   const installationWrite = path === '/installations/remove';
   const reportProof = path === '/sent-reports/list' || path === '/sent-reports/read' || path.startsWith('/country-feature-requests/');
   const auditRead = path === '/security-audit/read';
-  const businessPath = path === '/businesses' || path === '/organisations/rename';
+  const businessPath = path === '/businesses';
   const operatorVenue = path.startsWith('/operator/venues/');
   const venueEmail = path.startsWith('/venue-email/');
   const headers: Record<string, string> = {};

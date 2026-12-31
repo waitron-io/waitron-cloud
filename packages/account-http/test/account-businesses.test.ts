@@ -55,15 +55,15 @@ test('Account lists venue-free businesses and uses one record for matching tax n
   assert.deepEqual(businesses.map(b => b.legalName).sort(), ['Original SL', 'Second SL']);
   assert.match(businesses.find(b => b.legalName === 'Second SL')!.taxNumber!, /^(ES-0123|es 0123)$/);
   const rename = await request('/organisations/rename', {organisationId: owner.organisationId, name: 'New Group'});
-  assert.equal(rename.status, 200);
+  assert.equal(rename.status, 404);
+  assert.deepEqual(await rename.json(), {error: 'not_found'});
   const list = await (await request()).json() as {organisations: {id: string; name: string}[]};
-  assert.equal(list.organisations.find(o => o.id === owner.organisationId)?.name, 'New Group');
+  assert.equal(list.organisations.find(o => o.id === owner.organisationId)?.name, 'Test Group');
 });
 
 test('Every business reply names the country this Cloud serves, on reads and writes alike', async () => {
   const owner = await account(), request = requests(owner, 'PT');
-  const replies = [await request(), await request('/organisations/rename', {organisationId: owner.organisationId, name: 'Group'}),
-    await request('/businesses', {...details, countryCode: 'PT'})];
+  const replies = [await request(), await request('/businesses', {...details, countryCode: 'PT'})];
   for (const reply of replies) {
     assert.equal(reply.status, 200);
     assert.equal((await reply.json()).countryCode, 'PT');
@@ -118,13 +118,14 @@ test('Business reads and writes respect ownership and recovery scope', async () 
   const request = requests(owner);
   await db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id) VALUES ($1,$2)', [owner.accountId, other.organisationId]);
   const rename = {organisationId: other.organisationId, name: 'Wrong Group'};
-  assert.equal((await request('/organisations/rename', rename)).status, 403);
+  assert.equal((await request('/organisations/rename', rename)).status, 404);
   assert.equal((await request('/businesses', {...details, organisationId: other.organisationId})).status, 403);
   assert.equal((await request('/businesses', details, {origin: 'https://foreign.example.test'})).status, 403);
   assert.equal((await request('/businesses', details, {'x-csrf-token': ''})).status, 403);
   assert.equal((await request('/businesses', {...details, countryCode: 'FR'}, {cookie: ''})).status, 401);
   assert.equal((await request('/businesses', {...details, countryCode: 'FR'}, {'x-csrf-token': ''})).status, 403);
-  assert.equal((await request('/organisations/rename', {...rename, name: ''}, {cookie: ''})).status, 401);
+  assert.equal((await request('/organisations/rename', rename, {cookie: ''})).status, 404);
+  assert.equal((await db.pool.query('SELECT name FROM organisations WHERE id=$1', [other.organisationId])).rows[0].name, 'Test Group');
   const unserved = await request('/businesses', {...details, countryCode: 'FR'});
   assert.equal(unserved.status, 400);
   assert.deepEqual(await unserved.json(), {error: 'country_unavailable'});

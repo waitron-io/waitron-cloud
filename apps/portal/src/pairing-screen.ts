@@ -25,8 +25,9 @@ export function pairingScreen(app:PortalApp,redLine:()=>string){
   const business = approved ? view : p.businesses.length === 1 ? p.businesses[0] : undefined;
   const mark = view && view.environment === 'test' ? html`<dd>${venueMark(c, view.preparation)}</dd>` : nothing;
   const label = (b: typeof p.businesses[number]) => {
-    const twin = p.businesses.some(other => other !== b && other.legalBusinessName === b.legalBusinessName && other.countryCode === b.countryCode);
-    return `${twin ? b.organisationName + ' · ' : ''}${b.legalBusinessName} (${b.countryCode})`;
+    const twins = p.businesses.filter(other => other.legalBusinessName === b.legalBusinessName && other.countryCode === b.countryCode);
+    const name = `${b.legalBusinessName} (${b.countryCode})`;
+    return twins.length > 1 ? `${name} · ${twins.indexOf(b) + 1}` : name;
   };
   const details = view ? html`<dl class="pairing-details">
     ${view.venueName ? html`<dt>${c.pairVenueName}</dt><dd>${view.venueName}</dd>${mark}` : nothing}

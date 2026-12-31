@@ -51,9 +51,10 @@ export class OwnerTransferStore {
    const senderEmail=(await client.query('SELECT email FROM cloud_credentials WHERE account_id=$1',[sender.accountId])).rows[0].email;
    const row=(await client.query(`INSERT INTO owner_transfers(id,organisation_id,sender_id,recipient_id,sender_email,recipient_email,recipient_needs_enrolment,locale)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,[randomUUID(),organisationId,sender.accountId,recipient?.id??null,senderEmail,email,!recipient?.enrolled,locale])).rows[0];
-   await this.#outbox.enqueue(client,'owner_transfer',{email,locale,offerId:row.id,event:'invitation'});
+   const offer=await view(client,row,sender.accountId);
+   await this.#outbox.enqueue(client,'owner_transfer',{email,locale,offerId:row.id,event:'invitation',businessNames:offer.businessNames});
    await requireAccountActionProof(client,token,csrf);
-   return view(client,row,sender.accountId);
+   return offer;
   });
  }
  async list(token:string){return transaction(this.#pool,async client=>{

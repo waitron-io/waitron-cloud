@@ -26,10 +26,13 @@ export function validAccountBusinesses(value: unknown): value is BusinessData {
 
 export class AccountBusinessesController {
   data: BusinessData | undefined;
+  names(id: string, locale: string, unnamed: string) {
+    const names = this.data?.businesses.filter(b => b.organisationId === id).map(b => b.legalName || unnamed);
+    return names?.length ? new Intl.ListFormat(locale).format(names) : unnamed;
+  }
   attempted = false;
   pending = false;
   error: keyof Copy | undefined;
-  refusedRename: string | undefined;
   added = false;
   #account: string | undefined;
   #generation = 0;
@@ -46,26 +49,25 @@ export class AccountBusinessesController {
     this.#generation++;
     this.data = undefined;
     this.attempted = this.pending = this.added = false;
-    this.error = this.refusedRename = undefined;
+    this.error = undefined;
   }
 
-  async request(path: '/businesses' | '/organisations/rename', body?: Record<string, string>) {
+  async request(body?: Record<string, string>) {
     if (!this.#account || this.pending || this.waiting) return false;
     const generation = this.#generation;
     this.pending = this.attempted = true;
     this.added = false;
-    this.error = this.refusedRename = undefined;
+    this.error = undefined;
     this.#changed();
-    const result = await accountRequest<BusinessData>(path, body);
+    const result = await accountRequest<BusinessData>('/businesses', body);
     if (generation !== this.#generation) return false;
     this.pending = false;
     if (result.ok) {
       this.data = result.value;
-      this.added = path === '/businesses' && !!body;
+      this.added = !!body;
     } else {
       this.#retryUntil = Math.max(this.#retryUntil, performance.now() + result.retryAfterMs);
       if (result.status === 401 || result.status === 403) this.data = undefined;
-      if (path === '/organisations/rename') this.refusedRename = body?.organisationId;
       this.error = result.code === 'country_unavailable' ? 'countryUnavailable'
         : result.code === 'business_match_ambiguous' ? 'businessMatchAmbiguous'
         : result.status === 400 ? 'businessInvalid'

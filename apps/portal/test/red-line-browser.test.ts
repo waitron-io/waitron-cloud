@@ -603,15 +603,18 @@ test('a credential refusal keeps the sessions retry and focuses its own row', as
   } finally { await page.close(); }
 });
 
-for (const action of ['rename', 'retry']) test('business refusal focuses the surviving row after ' + action, async () => {
+for (const action of ['registration', 'retry']) test('business refusal focuses the surviving row after ' + action, async () => {
   const page = await open('/account/settings', 'en', {...signedIn(),
     '/businesses': action === 'retry' ? unavailable : ok({organisations: [{id, name: 'Group', canRegister: true}], businesses: [], canStartOrganisation: false, countryCode: 'ES'}),
-    '/organisations/rename': {status: 403, json: {error: 'forbidden'}},
   });
   try {
     const panel = page.locator('#account-businesses');
-    if (action === 'rename') await panel.locator('wt-input[name=name] input').fill('Changed');
-    await panel.getByRole('button', {name: action === 'retry' ? 'Try again' : 'Save name'}).click();
+    if (action === 'registration') {
+      await panel.locator('#business-name input').fill('New SL');
+      await panel.locator('#business-tax-number input').fill('ES-9999');
+      await page.route('**/api/account/businesses', route => route.fulfill({status:403,json:{error:'forbidden'}}));
+    }
+    await panel.getByRole('button', {name: action === 'retry' ? 'Try again' : 'Add business'}).click();
     await panel.locator('[data-error]:focus').waitFor();
     assert.equal(await panel.getByRole('button', {name: 'Try again'}).count(), 1);
   } finally { await page.close(); }

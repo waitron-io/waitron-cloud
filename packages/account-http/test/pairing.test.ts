@@ -281,8 +281,11 @@ test('one verified account completes at most one demo when two boxes pair togeth
   assert.equal(saved.status, 200);
   assert.deepEqual((await saved.json()).businesses.map(({id, taxNumber}: {id: string; taxNumber: string}) => ({id, taxNumber})),
     [{id: owner.legalBusinessId, taxNumber: 'B12345678'}]);
+  const demoName = async () => (await db.pool.query('SELECT name FROM organisations WHERE id=$1', [organisationId])).rows[0].name;
+  const beforeRename = await demoName();
   const renamed = await request('/api/account/organisations/rename', {organisationId, name: 'Café Sol'}, headers);
-  assert.equal(renamed.status, 403);
+  assert.equal(renamed.status, 404);
+  assert.equal(await demoName(), beforeRename);
   const venues = (await db.pool.query('SELECT id, venue_kind, demo_expires_at FROM venues')).rows;
   assert.equal(venues.length, 1);
   assert.equal(venues[0].id, venueId);

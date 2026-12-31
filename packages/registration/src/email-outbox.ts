@@ -193,7 +193,7 @@ export class EmailOutbox {
       expiresAt=(await client.query("SELECT clock_timestamp()+interval '24 hours' AS expiry")).rows[0].expiry;
     } else if(kind==='owner_transfer'){
       if(!validOwnerTransferMail(message))throw new Error('Invalid queued email');
-      content={email:message.email,offerId:message.offerId,event:message.event};
+      content={email:message.email,offerId:message.offerId,event:message.event,businessNames:message.businessNames};
       expiresAt=(await client.query("SELECT clock_timestamp()+interval '24 hours' AS expiry")).rows[0].expiry;
     } else if (kind === 'backups_deleted' || kind === 'backup_downloaded' || kind === 'password_changed' || kind === 'email_changed' || kind === 'operator_notice') {
       if(kind==='email_changed' && 'contactEmail' in message){

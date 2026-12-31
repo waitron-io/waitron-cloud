@@ -247,7 +247,7 @@ for (const locale of ['en', 'es'] as const) for (const [name, extra, mark] of [
   } finally { await browser.close(); }
 });
 
-for (const locale of ['en', 'es'] as const) test(`${locale}: only two businesses of one name and country also name their group`, async () => {
+for (const locale of ['en', 'es'] as const) test(`${locale}: only two businesses of one name and country have distinct numbered labels`, async () => {
   const browser = await chromium.launch({headless: true});
   try {
     const page = await browser.newPage({locale, viewport: {width: 390, height: 1000}}); page.setDefaultTimeout(4000);
@@ -260,8 +260,8 @@ for (const locale of ['en', 'es'] as const) test(`${locale}: only two businesses
     const choice = page.locator('select[name=legalBusinessId]');
     await choice.waitFor();
     assert.deepEqual(await choice.locator('option').allTextContents(),
-      [c.pairChoice, 'Café Sol · Sol SL (ES)', 'Playa · Sol SL (ES)', 'Luna SL (ES)', 'Sol SL (PT)']);
-    await choice.selectOption({label: 'Playa · Sol SL (ES)'});
+      [c.pairChoice, 'Sol SL (ES) · 1', 'Sol SL (ES) · 2', 'Luna SL (ES)', 'Sol SL (PT)']);
+    await choice.selectOption({label: 'Sol SL (ES) · 2'});
     assert.equal(await choice.inputValue(), twin.legalBusinessId);
     assert.equal(api.approvals(), 0);
   } finally { await browser.close(); }

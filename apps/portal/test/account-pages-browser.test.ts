@@ -782,7 +782,7 @@ test('activity history names the venue and actor without depending on billing or
   assert.match(await activity.first().locator('time').innerText(),/^Today /);
   assert.match(venue!, /Olive/);
   assert.match(venue!, /The box/);
-  assert.match(organisation!, /A box of Café Group was allowed to connect to Waitron Cloud/);
+  assert.match(organisation!, /A box of Café Group SL was allowed to connect to Waitron Cloud/);
   assert.match(organisation!, /You/);
   for (const id of [venueId, organisationId, installationId]) assert.ok(![venue, organisation].join(' ').includes(id.slice(0,8)));
   assert.ok(!calls.includes('/billing/read'));
@@ -793,7 +793,7 @@ for (const saving of [false, true]) test(`cancelling a handover preserves ${savi
   const {page} = await account(t);
   let reads = 0;
   const id = '11111111-1111-4111-8111-111111111111';
-  const offer = {id, organisationId: id, organisationName: 'Sol', senderEmail: 'from@example.test',
+  const offer = {id, organisationId: id, organisationName: 'Group', businessNames: ['Sol'], senderEmail: 'from@example.test',
     recipientEmail: 'to@example.test', expiresAt: '2099-01-01T00:00:00Z', state: 'pending', incoming: false};
   await page.route('**/api/account/action-proof', route => mockActionProof(route));
   await page.route('**/api/account/owner-transfers', route => route.fulfill({json: {organisations: [], offers: [offer]}}));
@@ -1417,15 +1417,19 @@ test('a transfer names the venue and requires a valid recipient before asking', 
   await dialog.getByText('Another SL',{exact:true}).waitFor();
   organisations[0] = {id:first.slice(0,-1)+'2', name:'Second Company', canRegister:true};
   await page.locator('#owner-transfer-section > p wt-button').dispatchEvent('click');
-  await page.locator('select[name=ownerTransferOrganisation] option').filter({hasText:'Second Company'}).waitFor({state:'attached'});
+  await page.locator('select[name=ownerTransferOrganisation] option').and(page.locator('option[value="'+organisations[0].id+'"]')).waitFor({state:'attached'});
   assert.equal(await dialog.count(), 0, 'a changed organisation must dismiss the original question');
   assert.ok(!calls.includes('/owner-transfers/create'));
 });
 
 test('incoming transfers precede the send form and only open or expired offers show dates', async t => {
   const {page} = await account(t);
+  await page.route('**/api/account/businesses', route => route.fulfill({json:{
+    organisations:[{id:first,name:'Shared',canRegister:true}], businesses:[{id:first,organisationId:first,legalName:'Own Co',taxNumber:null,countryCode:'ES'}],
+    countryCode:'ES',canStartOrganisation:false,
+  }}));
   const offers = ['accepted','cancelled','pending','pending'].map((state,index) => ({
-    id:first.slice(0,-1)+index, organisationId:first, organisationName:['Accepted Co','Cancelled Co','Old Co','New Co'][index],
+    id:first.slice(0,-1)+index, organisationId:first, organisationName:'Hidden', businessNames:index>1?[index===2?'Old Co':'New Co']:[],
     senderEmail:'sender@example.test', recipientEmail:'recipient@example.test', incoming:true, state,
     expiresAt:index===2?'2020-01-01T00:00:00Z':'2099-01-01T00:00:00Z',
   }));
@@ -1435,7 +1439,8 @@ test('incoming transfers precede the send form and only open or expired offers s
   await page.goto(origin+'/account/settings');
   const section=page.locator('#owner-transfer-section');
   await section.getByText('New Co',{exact:true}).waitFor();
-  assert.deepEqual(await section.locator('strong,select').allTextContents(),['New Co','Own Co','Accepted Co','Cancelled Co','Old Co']);
+  assert.deepEqual(await section.locator('li.installation ul li,select').allTextContents(),['New Co','Own Co','Old Co']);
+  assert.doesNotMatch(await section.innerText(), /Hidden/);
   assert.deepEqual(await section.locator('li.installation p').allTextContents().then(lines=>lines.map(line=>line.split(' ')[0])),
     ['Pending','Expires','Accepted','Cancelled','Expired']);
   assert.match(await section.getByText(/^Expired /).innerText(),/2020/);
@@ -1450,7 +1455,7 @@ test('a recipient without a business sees no warning about losing access', async
   const {page,calls} = await account(t);
   await page.route('**/api/account/action-proof', route => mockActionProof(route));
   await page.route('**/api/account/owner-transfers', route => route.fulfill({json:{organisations:[],offers:[{
-    id:first, organisationId:first, organisationName:'Gift Co', incoming:true, state:'pending',
+    id:first, organisationId:first, organisationName:'Group', businessNames:['Gift Co'], incoming:true, state:'pending',
     senderEmail:'sender@example.test', recipientEmail:'recipient@example.test', expiresAt:'2099-01-01T00:00:00Z',
   }]}}));
   await page.goto(origin+'/account/settings');

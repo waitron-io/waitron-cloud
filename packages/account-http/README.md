@@ -146,8 +146,8 @@ parameters remain rejected, so tokens belong only in completion bodies.
 | POST `/usage/read` | `{"organisationId":"<uuid>"}`, session cookie and `X-CSRF-Token` | 200 owner-scoped schema-v1 decimal-string usage totals and measurement freshness |
 | POST `/diagnostics/read` | `{"installationId":"<uuid>"}`, session cookie and `X-CSRF-Token` | 200 owner-scoped schema-v1 redacted installation diagnostic |
 
-Account business management uses the current session. Both writes require the
-portal Origin and CSRF header. The three successful responses return
+Account business management uses the current session. Adding a business requires the
+portal Origin and CSRF header. Both successful responses return
 `organisations` (`id`, `name`, `canRegister`), `businesses` (`id`,
 `organisationId`, `legalName`, `countryCode`, `taxNumber`),
 `canStartOrganisation` and `countryCode`, the country this Cloud serves. Older records can have null names, country or tax details.
@@ -155,8 +155,7 @@ portal Origin and CSRF header. The three successful responses return
 | Request | JSON body | Result |
 | --- | --- | --- |
 | GET `/businesses` | No body | 200 with your owned groups and their businesses |
-| POST `/businesses` | `{"legalName":"Café Sol SL","taxNumber":"ES-0123","countryCode":"ES","organisationId":"<optional uuid>"}` | 200 with the saved list. Select a group if several can register businesses. |
-| POST `/organisations/rename` | `{"organisationId":"<uuid>","name":"Grupo Sol"}` | 200 with the renamed group and its businesses |
+| POST `/businesses` | `{"legalName":"Café Sol SL","taxNumber":"ES-0123","countryCode":"ES","organisationId":"<optional uuid>"}` | 200 with the saved list. Supply the group ID if several can register businesses. The portal sends the first eligible ID. |
 
 Handover uses the current session and the shared ten-minute proof window. All
 three writes require the exact portal Origin and CSRF header. Acceptance also

@@ -20,7 +20,16 @@ export class InstallationController {
     ?this.selectedOrganisation:undefined;
   this.confirming=undefined;this.#reconcile();this.#changed();
  }
- get organisations(){return [...new Map(this.#offered.map(i=>[i.organisationId,{id:i.organisationId,name:i.overview?.organisationName??i.organisationId}])).values()].sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));}
+ get organisations(){
+  const groups=new Map<string,Map<string,string>>();
+  for(const i of this.#offered){
+   const names=groups.get(i.organisationId)??new Map<string,string>();
+   names.set(i.legalBusinessId,i.overview?.businessName??i.legalBusinessId);
+   groups.set(i.organisationId,names);
+  }
+  return [...groups].map(([id,names])=>({id,name:[...names.values()].sort().join(', ')}))
+   .sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
+ }
  get visible(){return this.#offered.filter(i=>i.organisationId===this.selectedOrganisation).sort((a,b)=>(a.overview?.businessName??a.legalBusinessId).localeCompare(b.overview?.businessName??b.legalBusinessId)||a.venueId.localeCompare(b.venueId));}
  selectOrganisation(id:string){if(this.pending||!this.organisations.some(o=>o.id===id))return;this.selectedOrganisation=id;if(!this.#recovery)this.#recoveryOrganisation=undefined;this.confirming=undefined;this.#changed();}
  // Relative server waits keep their deadline across wall-clock corrections and account changes.

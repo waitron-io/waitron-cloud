@@ -41,7 +41,6 @@ export class OwnerTransferController {
    this.#refreshAfterTransfer=true;
    return;
   }
-  // A refresh after a rename can overtake a list request that read the old name.
   const generation=++this.#generation;this.loadAttempted=true;this.#operation='load';this.error=undefined;this.changed();
   await this.#read(generation);if(generation!==this.#generation)return;this.#operation=undefined;this.changed();
  }
@@ -54,7 +53,6 @@ export class OwnerTransferController {
   const result=await this.request<{state?:string}>(`/owner-transfers/${action}`,action==='create'?{organisationId,email,locale}:{id});
   if(generation!==this.#generation)return false;
   if(!result.ok)this.#failure(result);
-  // This read covers any rename that finished before it started.
   this.#refreshAfterTransfer=false;
   const listed=await this.#read(generation,result.ok);if(generation!==this.#generation)return false;
   const saved=listed?this.data.offers.find(offer=>action==='create'

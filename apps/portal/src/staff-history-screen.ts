@@ -72,7 +72,7 @@ export function historyRefresh(app: PortalApp) {
 export function staffHistoryScreen(app: PortalApp) {
  const c = app.copy, {businesses, staffHistory: history} = app;
  const organisations = businesses.data?.organisations;
- const names = organisations?.map(org => org.name ?? c.unnamedBusiness) ?? [];
+ const names = organisations?.map(org => businesses.names(org.id, app.locale, c.unnamedBusiness)) ?? [];
  const labels = names.map((name, i) => names.indexOf(name) === names.lastIndexOf(name)
   ? name : `${name} · ${names.slice(0, i + 1).filter(n => n === name).length}`);
  const organisationName = labels[organisations?.findIndex(org => org.id === history.organisationId) ?? -1] ?? c.unnamedBusiness;
@@ -91,7 +91,7 @@ export function staffHistoryScreen(app: PortalApp) {
   const limited = businesses.error === 'limited' || history.error === 'staffHistoryLimited';
   const message = limited ? c.staffHistoryLimited : history.error === 'staffHistoryUnverified' ? c.staffHistoryUnverified
    : older ? c.historyMoreFailed : c.historyFailed;
-  const retry = businesses.error ? () => businesses.request('/businesses') : older ? more : () => history.load();
+  const retry = businesses.error ? () => businesses.request() : older ? more : () => history.load();
   return firstReadNotice(history.unreachable ? 'unreachable' : {failed: message}, copy,
    (businesses.error ? businesses.waiting : history.waiting) || app.pending ? undefined : retry, !floating);
  }

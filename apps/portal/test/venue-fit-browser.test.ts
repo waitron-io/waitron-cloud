@@ -140,7 +140,8 @@ for (const locale of ['en', 'es'] as const) test(locale + ': skip navigation and
   assert.equal(page.url(), address);
   await page.locator('.credential-settings summary').click();
   assert.ok((await page.locator('.credential-settings a[href="/forgot-password"]').boundingBox())!.height >= 44);
-  const intro = page.getByText(c.transferIntro, {exact: true});
+  const intro = page.getByText(c.transferIntro.replace('{businesses}', 'Sol Hostelería SL'), {exact: true});
+  assert.ok((await intro.innerText()).includes("Sol Hostelería SL"));
   assert.ok(await intro.evaluate(p => parseFloat(getComputedStyle(p).maxInlineSize) <= 720));
   const transfers = page.locator('#owner-transfer-section');
   const finish = (element: Element) => {
@@ -165,56 +166,35 @@ test('remote addresses have room to tap', async () => {
   await page.close();
 });
 
-test('Enter saves only the group being edited and registration needs a group', async () => {
+test('Enter registers in the first eligible group without asking for a group', async () => {
   const {page, c} = await openScene(browser, 'account');
   const organisations = ['First', 'Second'].map((name, index) => ({
     name, id: '10000000-0000-4000-8000-00000000000' + index, canRegister: true,
   }));
   const data = {organisations, countryCode: 'ES', businesses: [], canStartOrganisation: false};
-  await page.route('**/api/account/businesses', route => route.fulfill({json: data}));
   const writes: unknown[] = [];
-  await page.route('**/api/account/organisations/rename', route => {
-    writes.push(route.request().postDataJSON());
-    return route.fulfill({status: 400, json: {error: 'invalid'}});
+  await page.route('**/api/account/businesses', route => {
+    if (route.request().method() === 'POST') writes.push(route.request().postDataJSON());
+    return route.fulfill({json: data});
   });
   await page.reload();
-  const second = page.getByRole('form', {name: c.orgName + ' · Second'});
-  const name = second.getByRole('textbox');
-  const save = second.getByRole('button', {name: c.businessSaveName});
-  assert.ok(await save.isDisabled());
+  const panel = page.locator('#account-businesses');
+  const add = panel.getByRole('form', {name: c.businessRegister});
+  await add.waitFor();
+  assert.equal(await panel.locator('form').count(), 1);
+  assert.equal(await add.locator('select').count(), 0);
+  const name = add.getByRole('textbox', {name: c.legalName});
   await name.fill('   ');
   await name.press('Enter');
   assert.ok(await name.evaluate(input => input.matches(':focus[aria-invalid=true]')));
-  assert.equal(await second.locator('[data-error]').count(), 0);
-  assert.ok(await save.isDisabled());
-  await name.fill('Second');
-  assert.ok(await save.isDisabled());
-  await name.fill('Changed');
-  await name.press('Enter');
-  await second.getByRole('alert').waitFor();
-  assert.deepEqual(writes, [{organisationId: organisations[1]!.id, name: 'Changed'}]);
-  assert.equal(await name.inputValue(), 'Changed');
-  const add = page.getByRole('form', {name: c.businessRegister});
-  const register = add.getByRole('button', {name: c.businessRegister});
-  await register.click();
-  assert.equal(await add.locator('select:invalid:focus[aria-invalid=true]').count(), 1);
   assert.equal(await add.locator('input[aria-invalid=true]').count(), 2);
-  const star = add.locator('label[for=business-group] .star');
-  assert.deepEqual(await star.evaluate(el => [
-    getComputedStyle(el).marginInlineStart,
-    getComputedStyle(el.parentElement!).color === getComputedStyle(el).color,
-  ]), ['4px', true]);
-  assert.ok(await register.isDisabled());
-  await add.getByRole('textbox', {name: c.legalName}).fill('New SL');
-  assert.equal(await second.getByRole('alert').count(), 1);
-  await name.fill('Second');
-  assert.equal(await second.getByRole('alert').count(), 0);
-  assert.ok(await save.isDisabled());
-  await add.getByRole('textbox', {name: c.businessTaxNumber}).fill('ES-9999');
-  assert.ok(await register.isDisabled());
-  await add.locator('select').selectOption(organisations[0]!.id);
-  assert.ok(await register.isEnabled());
-  assert.equal(await add.locator('[aria-invalid=true]').count(), 0);
+  assert.ok(await add.getByRole('button', {name: c.businessRegister}).isDisabled());
+  await name.fill('New SL');
+  const tax = add.getByRole('textbox', {name: c.businessTaxNumber});
+  await tax.fill('ES-9999');
+  await tax.press('Enter');
+  await add.getByRole('status').waitFor();
+  assert.deepEqual(writes, [{organisationId: organisations[0]!.id, legalName: 'New SL', taxNumber: 'ES-9999', countryCode: 'ES'}]);
   await page.close();
 });
 
