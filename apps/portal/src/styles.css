@@ -240,8 +240,7 @@ summary { cursor: pointer; padding-block: .75rem; }
 .passkeys { border-block-start: 1px solid var(--wt-color-border); padding-block-start: .5rem; }
 .session-list, .passkey-list, .sent-reports ul { list-style: none; margin: 1rem 0; padding: 0; }
 .sent-reports ul:first-child, .sent-reports ul:first-child > li:first-child { margin-block-start: 0; }
-.session-list li, .passkey-list li { align-items: center; display: flex; gap: 1rem; justify-content: space-between; margin: .75rem 0; }
-.session-list li { margin: 0; padding-block: 1rem; }
+.session-list li { align-items: center; display: flex; gap: 1rem; justify-content: space-between; margin: 0; padding-block: 1rem; }
 .session-list li + li { border-block-start: 1px solid var(--wt-color-border); }
 .staff-history > .business-choice { margin-block-end: 1.5rem; }
 .history-denied { margin-block: 0 var(--wt-space-3); }
@@ -259,13 +258,15 @@ summary { cursor: pointer; padding-block: .75rem; }
 .session-list wt-form-actions { flex: 1 1 0%; min-width: 0; }
 .security-details { display: grid; gap: .2rem; min-width: 0; }
 .security-label { color: var(--wt-color-text-muted); font-size: .85rem; }
-.passkey-list span { min-width: 0; }
-.passkey-list li > wt-button { flex-shrink: 0; }
+.passkey-list li + li { margin-block-start: var(--wt-space-3); }
+.passkey-list .fact-label { color: inherit; font-size: 1rem; }
+.passkey-list .fact-value { display: grid; font-weight: normal; }
+.passkey-list wt-button { flex-shrink: 0; }
 @media (max-width: 480px) {
-  .session-list li, .passkey-list li { align-items: stretch; flex-direction: column; }
+  .session-list li { align-items: stretch; flex-direction: column; }
   /* The button's own row already leaves .5rem above and below it. */
   .session-list li { gap: .5rem; padding-block-end: .5rem; }
-  .session-list wt-button, .passkey-list wt-button { align-self: start; }
+  .session-list wt-button { align-self: start; }
 }
 
 .authenticator { border-block-start: 1px solid var(--wt-color-border); margin-block-start: 1.25rem; padding-block-start: .5rem; }

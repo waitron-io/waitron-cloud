@@ -1,10 +1,11 @@
-import {retrySecurityRead} from './page-parts.ts';
+import {factRow, retrySecurityRead} from './page-parts.ts';
 import {html, nothing} from 'lit';
 import '@waitron-io/ui-core/components/wt-input';
 import '@waitron-io/ui-core/components/wt-button';
 import '@waitron-io/ui-core/components/wt-form-actions';
 import type {PortalApp} from './app.ts';
-import {formatDate, formatDateTime, formatSentenceDate} from './dates.ts';
+import {formatRecentMinute} from '@waitron-io/ui-core';
+import {formatDate, formatSentenceDate} from './dates.ts';
 
 export function passkeySignInScreen(app: PortalApp, refusal: string) {
   const c = app.copy;
@@ -77,12 +78,11 @@ export function passkeyAccountScreen(app: PortalApp) {
     ${retry ? retrySecurityRead(c, app.passkeys) : nothing}
     ${app.passkeys.passkeys.length ? html`<ul class="passkey-list">${app.passkeys.passkeys.map((passkey, index) => {
       const name = passkey.providerName ?? c.passkeyUnnamed.replace('{number}', String(index + 1));
-      return html`<li>
-        <span class="security-details"><span><strong>${name}</strong> · <span class="security-label">${c.passkeyCreated}</span> ${formatDate(passkey.createdAt, app.locale)}</span>
-          <span><span class="security-label">${c.passkeyLastUsed}</span> ${passkey.lastUsedAt ? formatDateTime(passkey.lastUsedAt, app.locale) : c.passkeyNeverUsed}</span></span>
-        <wt-button aria-label=${`${c.passkeyRemove} · ${removalName(app, passkey.id)}`} .disabled=${app.passkeys.pending || !!app.passkeys.waiting}
-          @click=${(event: Event) => {app.askRemovePasskey(passkey.id, () => removalName(app, passkey.id, true), event.currentTarget as HTMLElement);}}>${c.passkeyRemove}</wt-button>
-      </li>`;
+      const remove = html`<wt-button aria-label=${`${c.passkeyRemove} · ${removalName(app, passkey.id)}`} .disabled=${app.passkeys.pending || !!app.passkeys.waiting}
+          @click=${(event: Event) => {app.askRemovePasskey(passkey.id, () => removalName(app, passkey.id, true), event.currentTarget as HTMLElement);}}>${c.confirmRemove}</wt-button>`;
+      const details = html`<span><span class="security-label">${c.passkeyCreated}</span> ${formatDate(passkey.createdAt, app.locale)}</span>
+        <span><span class="security-label">${c.passkeyLastUsed}</span> ${passkey.lastUsedAt ? formatRecentMinute(passkey.lastUsedAt, app.locale) : c.passkeyNeverUsed}</span>`;
+      return html`<li>${factRow(app, undefined, html`<strong>${name}</strong>`, false, details, undefined, remove)}</li>`;
     })}</ul>` : nothing}
     ${app.passkeys.supported === false ? html`<p class="help" role="status">${c.passkeyUnsupported}</p>` : nothing}
     ${app.passkeys.passkeys.length&&app.authenticator.loaded&&!app.authenticator.status?.active?html`<p>${c.accountRecoveryHelp}</p>

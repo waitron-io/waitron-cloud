@@ -219,8 +219,10 @@ Open, from the
 - The [sign-in test](../apps/portal/test/return-after-sign-in-browser.test.ts) checks that you return to
   `/account/settings/alerts` after signing in.
 - [Sign-in and Email alerts](../apps/portal/test/account-pages-browser.test.ts) now have separate tabs.
-  You can switch with the arrow keys and reload on the selected tab. Settings still needs
-  the account window and its individual actions.
+  You can switch with the arrow keys and reload on the selected tab.
+  The [passkey list test](../apps/portal/test/passkey-retained-list-browser.test.ts) checks that
+  **Remove** sits beside the key on a phone and that you see the local time for a key used today.
+  Settings still needs the account window and its other actions.
 - Reloading the sign-in page, or leaving it for sign-up or a password reset, loses the page you opened
   and ends on the first page. Signing in from another tab leaves the first tab on the sign-in page.
   Back after signing in shows the sign-in page once.

@@ -18,13 +18,14 @@ const id = '12345678-1234-4234-8234-123456789abc';
 const key = {id, createdAt: '2026-10-24T12:00:00Z', lastUsedAt: null};
 
 test('the passkey list shows provider names and numbers unnamed keys in list order', async () => {
-  const passkeys = [{...key, providerName: 'Apple Passwords'},
+  const passkeys = [{...key, providerName: 'Apple Passwords', lastUsedAt: '2026-12-30T09:05:00Z'},
     {...key, id: '22345678-1234-4234-8234-123456789abc', providerName: null},
     {...key, id: '32345678-1234-4234-8234-123456789abc'},
     {...key, id: '42345678-1234-4234-8234-123456789abc', providerName: 'iCloud Keychain (Managed)'}];
   const browser = await chromium.launch({headless: true});
   try {
-    const page = await browser.newPage({locale: 'es', viewport: {width: 1280, height: 900}});
+    const page = await browser.newPage({locale: 'es', timezoneId: 'Europe/Madrid', viewport: {width: 1280, height: 900}});
+    await page.clock.setFixedTime(new Date('2026-12-30T11:00:00Z'));
     page.setDefaultTimeout(4000);
     await page.route('https://portal.test/account/settings', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
     await page.route('**/api/account/**', route => {
@@ -49,6 +50,11 @@ test('the passkey list shows provider names and numbers unnamed keys in list ord
       assert.equal(await rows.nth(index).getByRole('button', {name: `Quitar llave de acceso · ${name}`, exact: true}).count(), 1,
         `the spoken removal button identifies ${name}`);
     }
+    assert.match(await rows.first().innerText(), /Último uso Hoy 10:05/);
+    await page.setViewportSize({width: 390, height: 844});
+    const name = await rows.last().locator('strong').boundingBox();
+    const remove = await buttons.last().boundingBox();
+    assert.ok(name && remove && remove.x >= name.x + name.width && remove.x + remove.width <= 390);
   } finally {await browser.close();}
 });
 
