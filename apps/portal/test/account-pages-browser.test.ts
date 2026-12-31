@@ -1756,7 +1756,7 @@ test('a transfer names the venue and requires a valid recipient before asking', 
   await page.getByRole('dialog',{name:/corrected@example.test/}).waitFor();
   await dialog.getByText('Added Later SL',{exact:true}).waitFor();
   await dialog.getByText('Old Market (removed)',{exact:true}).waitFor();
-  await dialog.getByText('They have 24 hours to accept. When they accept, you will lose access and each venue’s email address and email domain will be cleared. The payment method and paid plan selection will also be removed.', {exact:true}).waitFor();
+  await dialog.getByText('They have 24 hours to accept. When they accept, you will lose access and each venue’s email address and email domain will be cleared. The payment method and the choice of paid plan will also be removed.', {exact:true}).waitFor();
   await page.keyboard.press('Escape');
   await dialog.waitFor({state:'detached'});
   assert.ok(!calls.includes('/owner-transfers/create'));
@@ -1849,7 +1849,7 @@ test('a recipient without a business sees no warning about losing access', async
   assert.match(consequences,/own every business and venue/);
   assert.match(consequences,/sender will lose access/);
   assert.match(consequences,/email address and email domain will be cleared/);
-  assert.match(consequences,/The payment method and paid plan selection will also be removed/);
+  assert.match(consequences,/The payment method and the choice of paid plan will also be removed/);
   await accept.getByText('Your account has no passkey or authenticator app.',{exact:false}).waitFor();
   assert.equal(await accept.getByRole('button',{name:'Accept',exact:true}).isDisabled(),true);
   await accept.getByRole('button',{name:'Cancel'}).click();

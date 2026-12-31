@@ -183,7 +183,7 @@ The same test checks that closing **Add business** discards your entries and Ent
 Open a business to transfer it. If several businesses go together, the button shows how many
 or says **Transfer all businesses** when you hand over every business you own.
 You see their names and venues before you confirm. Both transfer windows explain that
-acceptance clears venue email settings and removes the payment method and paid plan selection.
+acceptance clears venue email settings and removes the payment method and the choice of paid plan.
 You can check the deadline of an offer you sent and cancel it on **Business** or **Businesses**.
 Open **Past transfers** there to see earlier offers, even after you transfer your last business.
 The [Connect test](../apps/portal/test/pairing-no-business-browser.test.ts) opens that window from **Connect**.
