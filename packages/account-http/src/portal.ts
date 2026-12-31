@@ -103,7 +103,7 @@ export function portalResponse(request: Request, assets: PortalAssets, testBilli
   const pairingLink = setupPairing && url.pathname === '/login' && url.searchParams.size === 4
     && ['request_id', 'state', 'code_challenge'].every(key => url.searchParams.getAll(key).length === 1)
     && url.searchParams.get('code_challenge_method') === 'S256';
-  if (url.search && !pairingLink && !['/signup', '/reset-password'].includes(url.pathname)) return failure(400);
+  if (url.search && !pairingLink && !(testBillingMethods && url.pathname === '/account/billing/bank-return') && !['/signup', '/reset-password'].includes(url.pathname)) return failure(400);
   if (!['GET', 'HEAD'].includes(request.method)) return failure(405);
   if(testBillingMethods && ['/account/billing/bank-return','/account/billing/bank-return.js'].includes(url.pathname)){
     const script=url.pathname.endsWith('.js');

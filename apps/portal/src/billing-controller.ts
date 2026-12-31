@@ -41,7 +41,7 @@ export class BillingController{
  get offersPlan(){
   const v=this.venue;
   return !!(v?.connectedPrice&&v.paymentMethods&&v.taxProfile&&v.dueNowCents!==undefined&&
-   (v.lastTrialWeek&&!v.stoppingOn&&(!v.planChosen||v.dueNowCents>0&&!v.firstPayment&&!v.paymentPending)||v.level==='registered'&&v.endedTrialLastDay&&
+   (v.lastTrialWeek&&!v.stoppingOn&&(!v.planChosen||v.dueNowCents>0&&(!v.firstPayment||v.firstPayment.state==='failed')&&!v.paymentPending)||v.level==='registered'&&v.endedTrialLastDay&&
     v.firstPayment?.state!=='pending'&&(!v.planChosen||!v.paymentPending)));
  }
  planStep:'method'|'tax'|undefined;

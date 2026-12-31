@@ -285,6 +285,8 @@ function sumupPaymentClient(sumupKey:string,fetcher:typeof fetch,checkedAccount?
     },
     async read(id:string):Promise<'pending'|'succeeded'|'failed'|BankStep>{
      const checkout=match(await request('/checkouts/'+checkoutId(id)),id);
+     if(customerReturnUrl&&checkout.status==='PAID')return 'succeeded';
+     if(customerReturnUrl&&(checkout.status==='FAILED'||checkout.status==='EXPIRED'))return 'failed';
      if(customerReturnUrl&&checkout.next_step!=null)
       return bankForm(checkout.next_step,customerReturnUrl);
      if(checkout.next_step!=null||checkout.status==='PENDING')return 'pending';

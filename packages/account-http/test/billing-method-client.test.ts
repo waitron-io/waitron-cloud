@@ -338,8 +338,8 @@ test('a debit needing payer action is not evidence that the bank is processing i
 
 test('an unsupported bank step stays pending without passing a form to the browser',async t=>{
  const step={mechanism:['iframe','browser'],method:'POST',redirect_url:'http://localhost:3000/account/billing/bank-return',url:'https://eu-test.oppwa.com/check',payload:{creq:'example'}};
- let next_step:unknown={...step,extra:'ignored'},id='checkout_payment';
- const f=await fixture(t,(path,value)=>path===paymentPath?{...pendingCheckout,id,next_step}:value);
+ let next_step:unknown={...step,extra:'ignored'},id='checkout_payment',state='PENDING';
+ const f=await fixture(t,(path,value)=>path===paymentPath?{...pendingCheckout,id,next_step,status:state}:value);
  const checkout=await (await f.make().prepare(savedPayment.method)).card(savedPayment);
  assert.deepEqual(await checkout.read('checkout_payment'),step);
  id='another_checkout';
@@ -349,5 +349,9 @@ test('an unsupported bank step stays pending without passing a form to the brows
   next_step={...step,...bad};
   assert.equal(await checkout.process('checkout_payment'),'unavailable');
   assert.equal(await checkout.read('checkout_payment'),'unavailable');
+ }
+ for(const final of ['PAID','FAILED','EXPIRED']){
+  state=final;
+  assert.equal(await checkout.read('checkout_payment'),final==='PAID'?'succeeded':'failed');
  }
 });

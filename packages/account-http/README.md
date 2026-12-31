@@ -1292,8 +1292,8 @@ See the [provider
 receipt](../../docs/billing-provider-test.md) for the separate sandbox runs. Live
 qualification remains open.
 
-With test methods enabled, the Billing page and portal error replies allow
-the same test hosts. Script loading is restricted to
+With test methods enabled, portal documents, assets and errors allow the same
+test hosts except for the backup worker, bank return and its script. Script loading is restricted to
 `gateway.sumup.com`; frames can also use `api.sumup.com`, `eu-test.oppwa.com`,
 `test.oppwa.com` and `test.ppipe.net`. Connections can reach `api.sumup.com`,
 `gateway.sumup.com` and `js.sumup.com`; images can use `static.sumup.com`. The sandbox run in the receipt observed these hosts through card confirmation.

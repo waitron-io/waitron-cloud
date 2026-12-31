@@ -88,7 +88,9 @@ test('only the test bank return allows a same-origin parent',async()=>{
  const get=(path:string,enabled=true)=>portalResponse(new Request('https://portal.test'+path),assets,enabled);
  const path='/account/billing/bank-return';
  assert.equal(get(path,false).status,404);
- const returned=get(path);
+ assert.equal(get(path+'?reference=ignored',false).status,400);
+ assert.equal(get('/account/billing?reference=ignored').status,400);
+ const returned=get(path+'?reference=ignored');
  assert.equal(returned.status,200);
  assert.match(policy(returned),/frame-ancestors 'self'(;|$)/);
  assert.doesNotMatch(await returned.text(),/Synthetic portal/);

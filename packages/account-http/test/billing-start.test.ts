@@ -953,18 +953,29 @@ import {createLeaseIssuer} from '@waitron-cloud/registration';
 import {BackupKeyVault} from '../../backups/src/keys.ts';
 import {createAccountApp} from '../src/app.ts';
 import {prepareConnectionProof} from '../../registration/test/fixtures/action-proof.ts';
-for(const state of ['pending','succeeded'] as const)test('no trial backup end after Start '+state,async()=>{
- const f=await expiredTrial(25),venueId=f.venueId;
+for(const state of ['pending','succeeded','card','sibling'] as const)test('no trial backup end after Start '+state,async()=>{
+ const f=state==='card'?await expiredCard(25):await expiredTrial(25);
+ const venueId=state==='sibling'?randomUUID():f.venueId;
+ if(state==='sibling'){
+  await db.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",[venueId,f.organisationId,f.legalBusinessId]);
+  assert.equal((await f.post(trial,{venueId})).status,200);
+ }
  const unused=()=>{throw Error('unexpected storage access');};
  const target=createAccountApp({pool:db.pool,outbox:db.outbox,config:{portalOrigin:'https://cloud.example.test',production:true,rateKey:db.rateKey,trustedProxyIps:[]},
   planMode:'test-venue-levels',billingAccount:{accountIds:[f.accountId]},
   leaseIssuer:createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')),
   captures:{vault:new BackupKeyVault(Buffer.alloc(32)),objects:unused,grant:unused}});
- const read=async()=> (await (await request(target,f.session,'/api/account/billing/read',{})).json()).venues[0];
+ const read=async()=> (await (await request(target,f.session,'/api/account/billing/read',{})).json()).venues.find((v:{venueId:string})=>v.venueId===venueId);
  const before=await read();
  assert.equal(before.backupEnd.scheduled,false);
- f.p.setDebit(state);
- assert.equal((await startQuotedPlan(f)).firstPayment.state,state);
+ const expected=state==='succeeded'?'succeeded':'pending';
+ if(state==='card')f.p.setCard('pending');else f.p.setDebit(expected);
+ const payer=(v:{venueId:string})=>v.venueId===f.venueId;
+ const dueNowCents=String((await f.read()).find(payer).dueNowCents);
+ const charged=await f.post(choose,{venueId:f.venueId,dueNowCents});
+ assert.equal(charged.status,200);
+ assert.equal((await charged.json()).venues.find(payer).firstPayment.state,expected);
+ if(state==='sibling')assert.equal((await f.post(choose,{venueId,dueNowCents:'0'})).status,200);
  await prepareConnectionProof(db.pool,f.accountId,f.session.token);
  const reply=await request(target,f.session,'/api/account/billing/schedule-test-backup-end',{venueId,trialEndsOn:before.trial.endsOn});
  assert.deepEqual([reply.status,(await read()).backupEnd],[409,undefined]);
