@@ -54,9 +54,10 @@ async function portal(waitronBlock:object|undefined,{locale='en',width=390,color
  await page.addStyleTag({content:styles});
  await page.addScriptTag({content:bundle.outputFiles[0]!.text});
  const trigger=page.getByRole('button',{name:c.remoteSetup,exact:true}),region=page.getByRole('region',{name:c.guestMenuTitle,exact:true});
- await (failed?trigger:region).waitFor();
+ const ready=async()=>page.locator('[id^=guest-menu-status-]').waitFor({state:'attached'});
+ if(failed)await trigger.waitFor();else await ready();
  const rows=()=>region.locator('dl.pairing-details > dt').evaluateAll(terms=>terms.map(term=>[term.textContent!.trim(),term.nextElementSibling!.textContent!.replace(/\s+/g,' ').trim()]));
- return {context,page,trigger,region,rows,async open(){if(failed)await trigger.click();await region.waitFor();}};
+ return {context,page,trigger,region,rows,async open(){if(failed)await trigger.click();await ready();}};
 }
 async function assertAccessible(page:Awaited<ReturnType<typeof portal>>['page']){
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -213,6 +214,7 @@ test('an unblocked menu has no block notice or sharing action',async()=>{
   assert.equal(await p.page.getByText('Blocked by Waitron').count(),0);
   await p.open();
   assert.equal(await p.region.getByRole('button').count(),0);
+  assert.equal(await p.region.count(),0);
   assert.deepEqual(await p.rows(),[]);
  }finally{await p.context.close();}
 });

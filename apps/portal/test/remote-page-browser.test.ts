@@ -81,6 +81,8 @@ test('Remote access opens by itself under its title, with one way back and one R
   await open(remote(alba));
   await settings(alba).waitFor();
   await title.waitFor();
+  assert.equal(await page.getByRole('region', {name: c.guestMenuTitle, exact: true}).count(), 0);
+  assert.equal(await page.getByText(c.guestMenuAllowed, {exact: true}).isVisible(), false);
   assert.deepEqual(reads, [alba]);
   assert.equal(await page.title(), 'Remote access · Alba · Waitron Cloud');
   assert.equal(await refresh.count(), 1);
@@ -123,7 +125,7 @@ test('settings read before the venue stopped are dropped and read again', async 
   assert.equal(await settings(alba).count(), 0);
   release();
   await settings(alba).waitFor();
-  await page.getByRole('region', {name: c.guestMenuTitle, exact: true}).waitFor();
+  assert.equal(await page.getByRole('region', {name: c.guestMenuTitle, exact: true}).count(), 0);
   assert.equal(await hostname.count(), 0);
   assert.deepEqual(reads, [alba, alba, alba]);
   await refresh.click();
@@ -229,12 +231,15 @@ test('Refresh reads the settings and the list, and nothing while a change is sen
   await refresh.click();
   await settle(page);
   assert.deepEqual([reads.length, lists()], [2, 2]);
+  assert.equal(await page.locator('#guest-menu-status-' + alba).innerText(), 'Menu sharing stopped');
   state.change = held;
   await page.getByRole('button', {name: c.guestMenuEnable, exact: true}).click();
   assert.ok(await refresh.isDisabled());
   await refresh.evaluate(button => (button as HTMLElement).click());
   release();
   await page.getByText(c.guestMenuAllowed, {exact: true}).waitFor();
+  await focused(page, '#guest-menu-status-' + alba);
+  assert.equal(await page.getByRole('region', {name: c.guestMenuTitle, exact: true}).count(), 0);
   assert.deepEqual([reads.length, lists()], [2, 2]);
   assert.ok(await refresh.isEnabled());
 });

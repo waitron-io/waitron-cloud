@@ -957,11 +957,15 @@ export class PortalApp {
       failed:error=>{billing.error=error;billing.errorAction='start';focusFailure();},
     });
   }
+  focusMenuStatus(id:string) {
+    const line=this.root.querySelector<HTMLElement>('#guest-menu-status-'+id);
+    if(line){line.hidden=false;line.focus();}
+  }
   #focusRemoteLink() {
     const link = this.#remoteLink, id = this.remote.installationId;
     if (!link || link.path !== this.path || !id || this.remote.pending) return;
     this.#remoteLink = undefined;
-    if (link.focus === 'menuNotice') this.root.querySelector<HTMLElement>('#guest-menu-status-' + id)?.focus();
+    if (link.focus === 'menuNotice') this.focusMenuStatus(id);
     // After signing in the title has the keyboard, put there by the page and not by the person.
     else if (document.activeElement === document.body || document.activeElement?.matches('main h1')) this.root.querySelector<HTMLElement>('#remote-name-public')?.focus();
   }

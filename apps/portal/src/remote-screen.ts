@@ -306,8 +306,9 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
   ${!opened||r.pending&&!r.checkingAddress&&!r.checkedAddress?html`<p role="status">${c.wait}</p>`:nothing}
   ${state?html`<div role="status"><p><span>${state}</span>${reason?html` · <span>${c[reason]}</span>`:nothing}</p></div>`:nothing}
   ${menuPlanRequired?nothing:trial}
-  ${menu?html`<section aria-label=${c.guestMenuTitle}><h2>${c.guestMenuTitle}</h2>
-   <p role="status" tabindex="-1" id=${menuStatusId}>${waitronBlock?html`<strong>${c.menuBlockState}</strong>`:menu.state==='blocked'?c.guestMenuBlocked:menuPlanRequired?c.guestMenuPlanRequired:c.guestMenuAllowed}</p>
+  ${menu?.state==='off'&&!menuPlanRequired?html`<p hidden role="status" tabindex="-1" id=${menuStatusId}>${c.guestMenuAllowed}</p>`
+   :menu?html`<section aria-label=${c.guestMenuTitle}><h2>${c.guestMenuTitle}</h2>
+   <p role="status" tabindex="-1" id=${menuStatusId}>${waitronBlock?html`<strong>${c.menuBlockState}</strong>`:menu.state==='blocked'?c.guestMenuBlocked:c.guestMenuPlanRequired}</p>
    ${waitronBlock?menuBlockNotice(app,waitronBlock):nothing}
    ${menuPlanRequired?html`${menu.state==='blocked'?html`<p>${c.guestMenuPlanRequired}</p>`:nothing}${canStart?trial:billingLink}`:nothing}
    ${waitronBlock||menu.state!=='blocked'?nothing:html`<wt-form-actions class="in-place" .error=${r.failedAction==='menu'&&r.error?c[r.error]:''}>
@@ -316,7 +317,7 @@ export function remoteScreen(app:PortalApp,installation:AccountInstallation,stat
      await r.shareGuestMenuAgain();
      const changed=r.installationId===id?r.view?.guestMenu:undefined;
      if(row&&r.failedAction==='menu')focusRedLine(row);
-     else if(changed?.waitronBlock||changed?.state==='off')app.root.querySelector<HTMLElement>('#'+menuStatusId)?.focus();
+     else if(changed?.waitronBlock||changed?.state==='off')app.focusMenuStatus(id);
      app.readOlderList();
    }}>${c.guestMenuEnable}</wt-button></wt-form-actions>`}
   </section>`:nothing}
