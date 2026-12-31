@@ -56,7 +56,7 @@ export async function fixture(initialise: typeof migrate | Release=migrate){
    stage='organisation-insert';
    await pool.query('INSERT INTO organisations(id) VALUES($1)',[organisation]);
    stage='membership-insert';
-   await pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner) VALUES($1,$2,true)',[account,organisation]);
+   await pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner,can_register_venues) VALUES($1,$2,true,true)',[account,organisation]);
    stage='business-insert';
    await pool.query('INSERT INTO legal_businesses(id,organisation_id) VALUES($1,$2)',[business,organisation]);
    stage='venue-insert';
