@@ -532,9 +532,9 @@ and leaves 16 GiB for the host. It checks that budget under both the controller'
 existing ledger lock and the host's existing lock. Uncertain guest cleanup keeps its
 charge until absence is confirmed. The controller tries a fitting identifier on either
 host; workers try their selected identifier first and retain older pending memory charges
-when trying another host. Automatic pickup tries waiting server-labelled `changes`
-jobs first, so later runs can plan their tests. It then fills the remaining places
-with other jobs. Within each group, ordinary runs precede mutation runs, older runs
+when trying another host. Automatic pickup checks tests up to the number of free
+places while looking for server-labelled `changes` jobs. Each eligible `changes`
+job goes ahead of the tests, displacing the last test if the places are full. Within each group, ordinary runs precede mutation runs, older runs
 come first and jobs use their own creation times. When the next eligible job fits
 nowhere, later small jobs wait for it. If the selection time runs out during the
 scan, pickup keeps the jobs already admitted. The separate move to GitHub keeps

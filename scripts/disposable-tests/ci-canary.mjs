@@ -573,16 +573,13 @@ export async function findAutomatic({api,policy,limit,signal,budgetSignal,exclud
   if(!budgetSignal?.aborted)return false;
   console.error(JSON.stringify({event:'automatic-ci-diagnostic-budget',message:selecting?'selection stopped: pass budget':'skip reasons not read: pass budget'}));return true;
  };
- const queue=[...runs.values()].sort((a,b)=>Number(a.path===mutationPath)-Number(b.path===mutationPath) ||
-  (a.created_at??'').localeCompare(b.created_at??'') || a.id-b.id).map(run=>({run}));
- // Append tests behind every unscanned run so a later changes job can take the last place.
- pickup:for(const {run,deferred} of queue){
+ let planners=0;
+ pickup:for(const run of [...runs.values()].sort((a,b)=>Number(a.path===mutationPath)-Number(b.path===mutationPath) ||
+  (a.created_at??'').localeCompare(b.created_at??'') || a.id-b.id)){
   if(budgetEnded(true))return found;
   if(excludeRuns.has(run.id) || hosted[run.id]===run.run_attempt || hosted[run.id]===run.run_attempt+1)continue;
   let candidate;
   try{
-  let jobs=deferred;
-  if(!jobs){
   if(!['pull_request','push','schedule','workflow_dispatch'].includes(run.event) || !Number.isSafeInteger(run.run_attempt) || run.run_attempt<1 || run.repository?.id!==policy.repositoryId || run.head_repository?.id!==policy.repositoryId ||
    (!(run.workflow_id===policy.workflowId && run.path===policy.workflowPath) && !mutationRun(policy,run)) || !activeRun(policy,run))continue;
   let reason;
@@ -599,23 +596,26 @@ export async function findAutomatic({api,policy,limit,signal,budgetSignal,exclud
   const inventory=await jobInventory(api,`${base}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs`,signal);
   assert.ok(Number.isSafeInteger(inventory.total_count) && inventory.total_count<=jobInventoryLimit && inventory.jobs.length===inventory.total_count,'Incomplete automatic job inventory');
   if(untouched && inventory.jobs.some(startedWork))continue;
-  jobs=[...inventory.jobs].sort((a,b)=>{
+  for(const job of [...inventory.jobs].sort((a,b)=>{
    const first=Date.parse(a.created_at??a.started_at),second=Date.parse(b.created_at??b.started_at);
    return Number.isFinite(first)&&Number.isFinite(second)?first-second||a.id-b.id:0;
-  }).filter(job=>waitingJob(run,job));
-  }
-  const later=[];
-  for(const job of jobs){
-   if(!untouched && !deferred && job.name!=='changes'){later.push(job);continue;}
+  })){
+   if(!waitingJob(run,job))continue;
+   const planner=!untouched && job.name==='changes';
+   if(!planner && found.length===limit)continue;
    const key=ordinaryKey(job.name,job.labels);
    candidate={runId:run.id,jobId:job.id,name:job.name,label:`dt-${policy.repositoryId}-${run.id}-${run.run_attempt}-${key}`};
    const ci=await findOrdinary({api,policy,approvedHead:run.head_sha,runId:run.id,jobId:job.id,automatic:true,requireHostedRouting:untouched,signal});
    signal?.throwIfAborted();
-   if(ci)found.push(ci);
-   if(found.length===limit)break pickup;
-   if(ci && onePerRun)break;
+   if(!ci)continue;
+   // Keep admitted tests if the scan expires before reaching the last run.
+   if(planner){
+    if(found.length===limit)found.pop();
+    found.splice(planners++,0,ci);
+   }else found.push(ci);
+   if(planners===limit || (untouched && found.length===limit))break pickup;
+   if(onePerRun)break;
   }
-  if(later.length)queue.push({run,deferred:later});
   }catch(error){
    cancellation?.throwIfAborted();
    if(error.status===401 || error.status===403 || error.status===429 || Number.isFinite(error.retryAt))throw error;

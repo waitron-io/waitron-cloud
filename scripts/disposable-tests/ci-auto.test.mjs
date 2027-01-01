@@ -2609,7 +2609,7 @@ for(const scenario of ['one place','fill','refusal','expiry','late reply','rate 
   if(path.includes('/jobs?')){
    pages.push(id);
    if(id===792 && scenario==='cancel'){cancelled.abort();budget.abort();throw cancelled.signal.reason;}
-   if(id===792 && scenario==='expiry'){budget.abort();throw budget.signal.reason;}
+   if(id===790 && scenario==='expiry'){budget.abort();throw budget.signal.reason;}
    if(id===792 && scenario==='late reply')budget.abort();
    if(id===792 && scenario==='rate limit')throw Object.assign(new Error('limited'),{status:429});
    if(planners.has(id))return {total_count:1,jobs:[planners.get(id)]};
@@ -2626,7 +2626,7 @@ for(const scenario of ['one place','fill','refusal','expiry','late reply','rate 
  const jobs=await selection;
  if(overflow){assert.deepEqual(jobs.map(job=>job.jobId),[901]);assert.deepEqual(pages,[789]);return;}
  if(['expiry','late admission','late reply'].includes(scenario))assert.ok(logs.some(row=>row.event==='automatic-ci-diagnostic-budget'));
- assert.deepEqual(jobs.map(job=>job.jobId),scenario==='fill'?[991,992,901]:scenario==='refusal'?[992,901,902]:[991]);
+ assert.deepEqual(jobs.map(job=>job.jobId),scenario==='fill'?[991,992,901]:scenario==='refusal'?[992,901,902]:scenario==='one place'?[991]:scenario==='expiry'?[901,902,903]:[991,901,902]);
  assert.deepEqual(refused,scenario==='refusal'?[991]:[]);
- assert.deepEqual(pages,scenario==='one place'?[789,790,791]:[789,790,791,792]);
+ assert.deepEqual(pages,scenario==='expiry'?[789,790]:scenario==='one place'?[789,790,791]:[789,790,791,792]);
 });
