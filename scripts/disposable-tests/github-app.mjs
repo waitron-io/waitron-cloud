@@ -19,9 +19,16 @@ let requestCounts;
 export async function withRequestCounts(work,role='other'){
  assert.equal(requestCounts,undefined,'Request count scope already active');
  const startedAt=Date.now(),buckets=new Map(),scope={buckets,latestResponse:null};requestCounts=scope;
+ let lastReport=startedAt;
  let minute=Math.floor(startedAt/60000)*60000;
  const flush=final=>{
   const now=Date.now(),current=Math.floor(now/60000)*60000;
+  if(scope.polling && now-lastReport>=3600000){
+   const app=scope.polling;
+   console.error(JSON.stringify({event:'github-response-cache',pid:process.pid,role,login:'installation',
+    entries:app.responses?.size??0,bytes:app.responseBytes??0,evictions:app.evictions,notModified:app.notModified}));
+   app.evictions=app.notModified=0;lastReport=now;
+  }
   while(minute<current || final && minute===current){
    console.error(JSON.stringify({event:'github-request-counts',pid:process.pid,role,startedAt,minute,
     from:Math.max(startedAt,minute),to:Math.min(now,minute+60000),requests:buckets.get(minute)?.requests??0,
@@ -69,7 +76,11 @@ async function githubFetch(url,options,kind='api'){
  return response;
 }
 export class GithubApp {
- constructor({appEnv,appKey,apiBase='https://api.github.com'}){Object.assign(this,{appEnv,appKey,apiBase});
+ constructor({appEnv,appKey,apiBase='https://api.github.com'},{polling=false}={}){
+  this.maxEntries=polling?256:64;this.maxBytes=(polling?32:4)*1024*1024;
+  this.evictions=this.notModified=0;
+  if(polling && requestCounts)requestCounts.polling=this;
+  Object.assign(this,{appEnv,appKey,apiBase});
   assert.ok(apiBase==='https://api.github.com' || /^http:\/\/127\.0\.0\.1:[0-9]+$/.test(apiBase),'Untrusted GitHub API origin');}
  async request(path,{method='GET',body,authorization,signal}={}){
   const comparison=method==='GET' && /^\/repos\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+\/compare\/[a-f0-9]{40}\.\.\.[a-f0-9]{40}(?:\?per_page=1&page=2)?$/.test(path);
@@ -85,6 +96,7 @@ export class GithubApp {
    ...(body===undefined?{}:{body:JSON.stringify(body)})},path.startsWith('/app/installations/')?'token':'api');
   if(response.status===304){
    await response.body?.cancel();
+   this.notModified++;
    if(cached && epoch===this.responseEpoch){
     if(this.responses.get(path)===cached){this.responses.delete(path);this.responses.set(path,cached);}
     return JSON.parse(cached.body.toString());
@@ -122,7 +134,8 @@ export class GithubApp {
    const old=this.responses.get(path);if(old){this.responses.delete(path);this.responseBytes-=old.body.byteLength;}
    if(response.status===200 && etag && bytes.byteLength){
     this.responses.set(path,{etag,body:bytes});this.responseBytes+=bytes.byteLength;
-    while(this.responses.size>64 || this.responseBytes>4*1024*1024){
+    while(this.responses.size>this.maxEntries || this.responseBytes>this.maxBytes){
+     this.evictions++;
      const oldest=this.responses.keys().next().value;this.responseBytes-=this.responses.get(oldest).body.byteLength;this.responses.delete(oldest);
     }
    }

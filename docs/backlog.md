@@ -6,8 +6,8 @@ One controller on NEW owns the only job ledger and hands CI jobs to two machines
 The [controller guide](../deploy/disposable-tests/README.md) owns its behaviour and limits. Keep contributor
 approval and the accepted public-repository limits.
 
-**Open:** measure a full busy hour against GitHub's request quota and the automatic switch to zero
-capacity; qualify the hosted-routing window, dashboard shards 5–6 and full browser coverage; watch
+**Open:** measure GitHub usage against D852’s target of under 3,800 requests per login in a busy hour,
+verify that the separate 4,000-request hold publishes zero capacity, qualify the hosted-routing window, dashboard shards 5–6 and full browser coverage; watch
 natural pickup, retries, cancellation and stale runs on the live controller (A1473, A1810). Main pushes,
 schedules and manual runs still need hand moves. [Everything open](backlog/disposable-test-slots.md).
 

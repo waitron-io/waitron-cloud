@@ -12,9 +12,10 @@ stays separate.
 
 **Open:**
 
-- For a replacement release, qualify a full busy hour below about 4,000 used requests in
-  each returned quota series, and confirm automatic zero-capacity publication if it crosses
-  that threshold. The App quota ran out again on 12 November; the later lower counts come
+- For a replacement release, qualify a full busy hour below 3,800 used requests per
+  login (D852, watcher, 1 January 2027). Report each reset series separately and
+  check the polling cache’s hourly counts against the minute reports. Check the
+  separate 4,000-request hold publishes zero capacity. The App quota ran out again on 12 November; the later lower counts come
   from different workloads and prove no saving. On 7 December the App passed 4,000 at 10:38Z
   (4,725 by 10:50Z), and Waitron's Server health read fresh zero-slot capacity at 10:40Z and
   10:41Z with zero running, though the controller was still admitting jobs. The controller
