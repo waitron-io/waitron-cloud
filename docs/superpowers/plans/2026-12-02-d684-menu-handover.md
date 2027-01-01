@@ -1,5 +1,7 @@
 # D684 · Keep the menu and staff links after a planned handover
 
+> 1 January 2027: moves now take backups along, and cover live venues behind `CLOUD_BOX_MOVES`, off by default. See the [contract](../../waitron-integration-contract.md#planned-handover).
+
 In D676, B took over but the original menu link returned 503. Cloud still routed to A's placement.
 Moving it required owner registration after revocation (`packages/registration/src/index.ts:237–258`,
 `packages/remote-access/src/placement.ts:101–116`). After a signed planned move between local boxes on Test Cloud,

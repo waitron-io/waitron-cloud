@@ -149,7 +149,7 @@ export class InstallationStore {
   constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',sending=false,typedRetry=false,emergencyHandover=false,customerGuestMenu=false){
     this.#planMode=planMode;this.#pool=pool;this.#issuer=issuer;this.#origin=origin;this.#trusted=trusted;this.#sending=sending;this.#typedRetry=typedRetry;
     this.#customerGuestMenu=customerGuestMenu;
-    this.#emergencyHandover=emergencyHandover&&planMode==='test-venue-levels';
+    this.#emergencyHandover=emergencyHandover;
   }
   /** Preliminary authentication protects the per-installation rate allowance; execute rechecks under lock. */
   async authenticate(action:MachineAction,envelope:unknown,beforeVerify?:(revoked:boolean)=>Promise<void>) {
@@ -175,8 +175,8 @@ export class InstallationStore {
       if (demoExpiry !== undefined && demoExpiry <= now && action !== 'revoke') fail('permission_denied');
       // The retired box needs the chart even when its old lease or saved request can no longer be used.
       const completed=row.emergency_handover?.completed;
-      if(row.environment==='test'&&row.revoked_at&&completed)throw new EmergencyInstallationRevoked(completed.chart);
-      const spare=action==='renew'&&row.environment==='test'&&this.#emergencyHandover?readEmergencySpareRenewal(c):undefined;
+      if(row.revoked_at&&completed)throw new EmergencyInstallationRevoked(completed.chart);
+      const spare=action==='renew'&&this.#emergencyHandover?readEmergencySpareRenewal(c):undefined;
       if(spare?.cloudPublicKey===row.public_key)fail('invalid_proof');
       const body=spare?undefined:question?{servicesVersion:2 as const}:readBody(action,c.body,now,this.#sending),report=body&&'revision' in body?body:undefined;
       const respond=async(result:InstallationView,resume=false):Promise<InstallationView>=>{

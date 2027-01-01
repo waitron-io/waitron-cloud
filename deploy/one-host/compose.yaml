@@ -59,6 +59,7 @@ services:
       CLOUD_PREPARATION_PAIRING: ${CLOUD_PREPARATION_PAIRING:-false}
       CLOUD_CUSTOMER_MENU_CELLS: ${CLOUD_CUSTOMER_MENU_CELLS:-}
       CLOUD_PREPARATION_GO_LIVE: ${CLOUD_PREPARATION_GO_LIVE:-false}
+      CLOUD_BOX_MOVES: ${CLOUD_BOX_MOVES:-false}
       CLOUD_STAFF_CERTIFICATES: ${CLOUD_STAFF_CERTIFICATES:-0}
       # A bare key stays absent when unset. The account refuses to start on an empty value.
       CLOUD_SIGNUP_EMAIL:

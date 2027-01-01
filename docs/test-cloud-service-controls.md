@@ -88,7 +88,8 @@ Off retains the peer key and reports unconfigured setup so the box disconnects.
 An automatic retry with the same key respects the stop. Use `enabled:true`
 to restore it explicitly. A billing lapse clears setup, including a previous
 operator stop. When Connected returns, the box can retry with its existing key.
-Recovery and re-pairing need fresh provisioning. The installation keeps its
+Recovery and re-pairing need fresh provisioning. A planned or emergency move to another box leaves the
+stop behind: the new box starts without access, and can turn it on. The installation keeps its
 keys when you turn this switch off. Production, revoked and replaced
 installations refuse these commands.
 
@@ -109,7 +110,8 @@ If storage reload fails, the command fails after saving off; retry it to finish
 withdrawal rather than treating the failed command as a completed stop.
 
 The switch belongs to this installation's setup. A reset through the registered
-level clears it, and re-pairing or recovery creates a new installation without it.
+level clears it, and re-pairing, recovery or a planned or emergency move to another box creates
+a new installation without it. Recovery and a move take the backup storage along, so snapshots start again there. The new box can also set up its live backup.
 Run off again for the current installation after those changes.
 
 To enable backups after off, send the same input with `enabled:true`. The response is
@@ -352,7 +354,7 @@ links still reach the spare after the old box returns.
 
 Restore the switch and publication settings after the rehearsal. Use the
 existing owner-approved reconnect if the spare’s permission expires before it
-takes over. [Emergency request and retry contract](waitron-integration-contract.md#emergency-handover-on-test-cloud)
+takes over. [Emergency request and retry contract](waitron-integration-contract.md#emergency-handover)
 
 ## Check the public menu as a guest
 

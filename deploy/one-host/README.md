@@ -623,6 +623,12 @@ worker is stopped, that wait can last until it runs again.
 
 When the practice box signs the request, you can skip portal approval and keep the tunnel key. For an import or Start again, the venue owner approves the request in the portal and the new box can use a fresh tunnel key. The same gateway keeps the address, staff and menu names and any menu block. Leave the gateway running. Check the printed address and [the worker’s jobs](#check-that-it-works), then [run the backup by hand](../../docs/database-recovery.md#nightly-backup-to-madrid-and-paris).
 
+### Move Cloud to a restaurant's new box
+
+`CLOUD_BOX_MOVES=true` lets a restaurant's Cloud connection move to its new box after a planned change of box, or when its spare takes over from a dead main box, without an owner's approval. In an emergency, Cloud accepts only the spare the main box named in the last 24 hours. It does not check that the main box is dead. Backups move with it. If they cannot, the box still moves. Cloud logs `Cloud backup transfer failed` and emails you if it can: [repair the location](../../docs/authenticated-captures.md#assign-storage-to-a-real-venue). The menu address moves too if access from outside is on. A restaurant that turned access on and later off does not ask for a planned move, and its box stops naming a spare at its next renewal: an owner connects the new box. Without the setting, Cloud moves nothing and an owner connects the new box.
+
+The setting is off by default and needs one gateway ID in `CLOUD_CUSTOMER_MENU_CELLS`. Keep it off on the live machine until both moves pass on Test Cloud with a Waitron version that supports them for live restaurants. Practice boxes never run the code that is only for live restaurants, so switching it on is that code's first real run. Get the owner's permission before you turn it on. Run one account server: it keeps each planned move's 15-second code in memory. To turn it on, add it to the `.env` file and run `compose up -d account`.
+
 ### Change cell, turn the menu off or restore the database
 
 Changing the configured gateway closes the previous gateway’s menus. Keep the same ID when a venue goes live.
@@ -633,7 +639,7 @@ To turn the menu off, remove both containers. Deleting `COMPOSE_PROFILES` alone 
 compose rm --stop --force gateway menu-worker
 ```
 
-Leave the account's menu settings in place until each box stops showing its menu link. Cloud's next round marks the menu unavailable, and the box sees that on its next refresh. To keep the menu off, then delete `menu` from `COMPOSE_PROFILES`, delete `CLOUD_CUSTOMER_MENU_CELLS`, `CLOUD_PREPARATION_GO_LIVE` and `CLOUD_STAFF_CERTIFICATES`, and run `compose up -d account`.
+Leave the account's menu settings in place until each box stops showing its menu link. Cloud's next round marks the menu unavailable, and the box sees that on its next refresh. To keep the menu off, then delete `menu` from `COMPOSE_PROFILES`, delete `CLOUD_CUSTOMER_MENU_CELLS`, `CLOUD_PREPARATION_GO_LIVE`, `CLOUD_BOX_MOVES` and `CLOUD_STAFF_CERTIFICATES`, and run `compose up -d account`.
 
 Update every email worker, and check that no old one still runs, before you set `CLOUD_CONTACT_EMAIL` or
 update the account service. `docker ps --filter label=com.docker.compose.service=email-worker` lists the

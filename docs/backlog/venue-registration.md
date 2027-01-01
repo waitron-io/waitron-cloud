@@ -49,7 +49,7 @@ attempt limits and binding.
 - Add the final-backup handover after stopping writes during a planned move.
 - Qualify production activation, route-switch interruption checks, production service setup and
   [replacing a box](../waitron-integration-contract.md#pairing-version-3-and-managed-stream-version-2)
-  that is still registered. Expand diagnostics and planned-handover support before production rollout.
+  that is still registered. Expand diagnostics before production rollout.
 - Qualify live uploads after replacement with temporary writer access. The
   [local checks](../../packages/backups/test/venue-service-replacement.test.ts) cover
   the same node and signer after the old grant lifetime. Pairing alone does not
@@ -91,7 +91,7 @@ owner recovery and handovers. A known box ID can exhaust the preliminary checks
 for contact too. Keep installation IDs out of guest pages, headers and replies.
 Slow uploads on other paths can still occupy all eight account requests and delay contact.
 See [D758](../superpowers/plans/2026-12-23-d758-box-allowance.md).
-Planned and emergency moves to a spare still work on Test Cloud only. The A1018
+Planned and emergency moves to a spare are [built for live venues but switched off](guest-menu.md#handover-and-the-spain-guest-check). The A1018
 retirement adapter remains separate. In a local Waitron trial at `1a387f29b6`
 (`handover-emergency-followed.test.ts`, “a newer spare takes over”, with a Cloud job
 after placing the copy), the registered box renewed but the spare without a transfer

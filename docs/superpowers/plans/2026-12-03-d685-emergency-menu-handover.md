@@ -1,5 +1,7 @@
 # D685 · Move the menu and staff links after an emergency handover
 
+> 1 January 2027: moves now take backups along, and cover live venues behind `CLOUD_BOX_MOVES`, off by default. See the [contract](../../waitron-integration-contract.md#emergency-handover).
+
 This design would move the same links automatically on Test Cloud when spare B takes over from main box A. The owner asked “And follow up with for emergencies too” on 2 December at 22:28 and chose “Move it automatically”, recorded in Lane J’s questions.md at 16:37 on 3 December. The design covers one venue and one gateway, the Cloud server that forwards requests to the box. [D684 planned handover](2026-12-02-d684-menu-handover.md)
 
 ## What Cloud trusts
