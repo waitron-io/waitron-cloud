@@ -49,7 +49,7 @@ attempt limits and binding.
 - Add the final-backup handover after stopping writes during a planned move.
 - Qualify production activation, route-switch interruption checks, production service setup and
   [replacing a box](../waitron-integration-contract.md#pairing-version-3-and-managed-stream-version-2)
-  that is still registered. Expand diagnostics and planned-handover support before production rollout.
+  that is still registered. Expand diagnostics before production rollout.
 - Qualify live uploads after replacement with temporary writer access. The
   [local checks](../../packages/backups/test/venue-service-replacement.test.ts) cover
   the same node and signer after the old grant lifetime. Pairing alone does not

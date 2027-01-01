@@ -295,8 +295,8 @@ until release qualification. Recheck active migration reservations before new da
 **Before rollout:** check [dispute handling](menu-blocks.md#disable-a-disputed-address) for chosen names (D800) and follow the
 [upgrade order](#upgrade-cloud-before-boxes-run-a-newer-waitron). Before switching on Spain's production menus,
 verify that the deployed account can reach the guest gateway over trusted HTTPS and that the live dish link and photo load.
-Handover checks, the full proxy check for a chosen name and production recovery at the original address
-also remain open. [Menu backlog](backlog/guest-menu.md)
+Handover checks, the full proxy check for a chosen name, and the Test Cloud rehearsal and switch-on of box moves for live venues
+(A1818) also remain open. [Menu backlog](backlog/guest-menu.md)
 
 ## Upgrade Cloud before boxes run a newer Waitron
 
@@ -525,7 +525,7 @@ implementation or production evidence.
   and [the detail](backlog/billing.md#portal-pages-and-test-payments).
 - **Venue and node registration.** The sign-in of a new box is proved by browser tests against a local Cloud, not
   with a released Waitron box (D773). Open: qualify it, sign-up and the setup services on a released box; on the live
-  machine, update the account service, then set `pendingLifetimeMs` to 900000; planned handover, diagnostics, retention,
+  machine, update the account service, then set `pendingLifetimeMs` to 900000; rehearsing and switching on box moves, diagnostics, retention,
   key provisioning and rotation, deployment qualification and production activation. Qualify continuous writer
   withdrawal and rebinding together with the pairing continuous restart journey, and keep the A1018 retirement adapter
   separate. [Detail](backlog/venue-registration.md)

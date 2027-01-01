@@ -232,6 +232,7 @@ for(const access of [true,false])test(`a planned move takes a live venue's backu
  await f.db.pool.query("UPDATE remote_hostnames SET hostname='staff.cafe.example.test' WHERE kind='staff'");
  const h=plannedHandover(f,settings),challenge=await h.challenge();
  assert.equal(challenge.status,200,await challenge.clone().text());
+ assert.throws(()=>createAccountApp({...h.options,leaseIssuer:undefined}),/planned_handover.installation_issuer_required/);
  const {nonce}=await challenge.json();
  assert.equal((await h.submit(nonce,createAccountApp({...h.options,plannedHandover:false}))).status,503);
  const response=await h.submit(nonce);

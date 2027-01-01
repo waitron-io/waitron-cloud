@@ -833,7 +833,7 @@ After the switch, the replaced box's signed `renew`, `configuration`, `report` o
 "this box was replaced and its venue is live on another box". Cloud sends it, always
 as `true`, only when the box is revoked and replaced and its venue is now in the
 `production` environment. A production box replaced by another production box gets
-it too. The box's own saved environment tells the two apart: on a `test` box the venue
+it too, except after an [emergency move](#emergency-handover), when it gets `emergencyChart` instead. The box's own saved environment tells the two apart: on a `test` box the venue
 went live on another box; on a `production` box Waitron can say "Another box has
 replaced this one in Waitron Cloud."
 
@@ -849,9 +849,9 @@ will miss the list. See the successive restores in
 A box the owner stopped without replacing it gets `{"error":"revoked"}` from these
 four calls. Repeating a completed `revoke` still returns its saved result.
 
-After the switch, a renewal that names a spare gets `401 {"error":"invalid_proof"}`,
-because Cloud accepts it only from a test venue. The box's next plain renewal, with the
-body `{}`, gets the field.
+While `CLOUD_BOX_MOVES` is off, a renewal that names a spare gets
+`401 {"error":"invalid_proof"}`, and the box's next plain renewal, with the body `{}`, gets
+the field. While it is on, the renewal that names the spare gets the field.
 
 Other endpoints never send the field, and several answer a replaced box with a plain
 `{"error":"revoked"}`. A `tunnel-provision` call can get that answer when it overlaps
@@ -886,7 +886,7 @@ suggestion and validation, with a fresh operation ID per call. See the
 Use the shared `@waitron-io/contract` pairing encoder and verifier. A new request signs
 `venueId: ""`; its view keeps that requested value and `registration.venueId` returns
 Cloud's allocated UUID. Retries retain the original request binding. An existing id
-must belong to the permitted organisation, business and environment. A different
+must belong to the permitted organisation, business and environment. By pairing, a different
 installation key takes over the venue in one of two ways. Both need a Cloud owner,
 keep the venue id and never reactivate the old key:
 
@@ -894,6 +894,9 @@ keep the venue id and never reactivate the old key:
 - The owner approves replacing the installation that is still registered. Cloud saves
   which one at approval. Completion revokes and supersedes that one in the same
   transaction as it registers the new key.
+
+With `CLOUD_BOX_MOVES` on, a [planned](#planned-handover) or [emergency](#emergency-handover)
+move replaces the box without an owner.
 
 A box still in contact can be replaced at once; the approval page only warns the owner.
 From its next call the old key is refused. Completion gets `400 registration_conflict` if the
@@ -5312,15 +5315,16 @@ Cloud passes back the box's own 4xx when it is JSON, with its `Retry-After`. A 4
 `503 venue.unavailable`. Only a 200 to `live`, `menu` or `collect` is ever shared; every other reply is sent on with
 `Cache-Control: no-store`, whatever the box said. A page under `/_order/` keeps the box's `Content-Security-Policy`, or gets the one above if the box sent none.
 
-## Planned handover on Test Cloud
+## Planned handover
 
-Live and preparation venues use the same requests when `CLOUD_BOX_MOVES=true`. It is off by default.
+Live and preparation venues use the same requests when `CLOUD_BOX_MOVES=true`. It is off by default
+and needs one gateway ID in `CLOUD_CUSTOMER_MENU_CELLS`.
 On Test Cloud, keep `CLOUD_TEST_PLANNED_HANDOVER` off until the paired wipe-and-rejoin rehearsal
 passes. The replacement box signs both requests with its new
 Cloud key. Use action `planned-handover`, the old installation ID, an empty lease
 and a fresh outer request ID for each request. The old box's signed confirmation
 contains the shared handover ID and binds the replacement keys to the challenge.
-Keep one account worker for this rehearsal because the issuing process holds the
+Keep one account worker while planned moves are on because the issuing process holds the
 challenge in memory.
 
 POST `["planned-handover-challenge", successorCloudPublicKey]` as the signed body
@@ -5328,8 +5332,10 @@ to `/api/installations/planned-handover/challenge` to receive `{nonce}`. POST
 `["planned-handover-submit", {"payload":"…","signature":"…"}]` to
 `/api/installations/planned-handover` with the old box's confirmation. A `200`
 returns `{installationId,venueId,placement}` with the same hostnames and the new
-tunnel key. When access from outside is off, the box sends the same requests and
-Cloud leaves `placement` out of the reply: `{installationId,venueId}`. Cloud
+tunnel key. When access from outside was never turned on, the box sends the same requests.
+While the old box's access is `unconfigured` in Cloud, Cloud leaves `placement` out of the
+reply: `{installationId,venueId}`. A box whose access was turned on and later off does not
+offer a planned move. Cloud
 also moves backup storage to the new installation, and warns its operator if that fails. Use the new installation ID to renew and,
 with access on, request a new staff certificate. [Shared format and rollout checks](superpowers/plans/2026-12-02-d684-menu-handover.md)
 
@@ -5340,7 +5346,7 @@ confirm the committed placement even after the challenge expires. `400`, `401`,
 `403` and `409 handover_not_moved` are definite refusals. Reconnect with the
 Cloud owner after a refusal or an outage.
 
-## Emergency handover on Test Cloud
+## Emergency handover
 
 Live and preparation venues use the same requests when `CLOUD_BOX_MOVES=true`. It is off by default.
 On Test Cloud, set `CLOUD_TEST_EMERGENCY_HANDOVER=1` for the paired rehearsal in test venue
@@ -5360,8 +5366,10 @@ ID and an empty lease. Use `encodeEmergencyHandover` for the signed body and
 include the exact membership chart bytes as unpadded base64url. Cloud checks both
 signatures, the nominated identities and current service eligibility. A successful
 response has the same `{installationId,venueId,placement}` shape as a planned
-move. When access from outside is off, the box sends the same request and Cloud
-leaves `placement` out of the reply: `{installationId,venueId}`. Cloud also moves
+move. When access from outside was never turned on, the box sends the same request.
+While the old box's access is `unconfigured` in Cloud, Cloud leaves `placement` out of the
+reply: `{installationId,venueId}`. A box whose access was turned on and later off stops
+naming its spare at its next renewal. Cloud also moves
 backup storage to the new installation, and warns its operator if that fails.
 Renew with the new installation ID and, with access on, obtain a fresh staff certificate.
 

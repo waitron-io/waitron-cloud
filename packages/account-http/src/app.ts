@@ -157,7 +157,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
   const backups=options.captures&&new BackupCatalogue(pool,options.captures.vault,options.captures.objects,'existing',undefined,true);
   const goLive = options.preparationGoLive ? {cells: options.tunnelProvision?.mode==='customer' ? options.tunnelProvision.cells : undefined, backups} : undefined;
   async function reconnect(client:import('pg').PoolClient,venueId:string,id:string,policyLocked:boolean){
-    // A failed storage write must not undo the owner's replacement or leave half a key rotation.
+    // A failed storage write must not undo the box's replacement or leave half a key rotation.
     let reason='database';
     await client.query('SAVEPOINT reconnect_backup');
     try {

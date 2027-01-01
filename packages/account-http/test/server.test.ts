@@ -680,6 +680,7 @@ test('production tunnel CLI requires explicit pilot, cell and issuer',async t=>{
   [{...production,...pilot,...cell,CLOUD_PREPARATION_GO_LIVE:'true'},/CLOUD_PREPARATION_GO_LIVE.*CLOUD_CUSTOMER_MENU_CELLS/],
   [{...production,...customer,CLOUD_PREPARATION_GO_LIVE:'yes'},/CLOUD_PREPARATION_GO_LIVE.*CLOUD_CUSTOMER_MENU_CELLS/],
   [{...production,CLOUD_BOX_MOVES:'true'},/CLOUD_BOX_MOVES.*CLOUD_CUSTOMER_MENU_CELLS/],
+  [{...production,...pilot,...cell,CLOUD_BOX_MOVES:'true'},/CLOUD_BOX_MOVES.*CLOUD_CUSTOMER_MENU_CELLS/],
   [{...production,...customer,CLOUD_BOX_MOVES:'yes'},/CLOUD_BOX_MOVES.*CLOUD_CUSTOMER_MENU_CELLS/],
  ] as const){
   const running=cli(overrides);
