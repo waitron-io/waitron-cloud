@@ -17,9 +17,12 @@ const jobInventoryLimit=256;
 const jobPage=(path,page)=>path+`?per_page=30&page=${page}`;
 
 // A list reused from jobLists can be a minute old; a cancellation re-reads its own run's jobs through a reader without jobLists.
-async function jobInventory(api,path,signal,limit=jobInventoryLimit,message='Incomplete job inventory'){
+function recentJobs(api,path){
  const cached=api.jobLists?.get(path);
  if(cached && Date.now()-cached.observedAt<60000)return cached;
+}
+async function jobInventory(api,path,signal,limit=jobInventoryLimit,message='Incomplete job inventory'){
+ const cached=recentJobs(api,path);if(cached)return cached;
  const jobs=[];let total,observedAt=Infinity;
  for(let page=1;page<=Math.ceil(limit/30);page++){
   const pagePath=jobPage(path,page),requested=Date.now(),reply=api.get(pagePath,{signal});
@@ -170,6 +173,7 @@ export async function readAutomaticPass({api,policy,signal,leases,jobLists}){
     run.status!=='queued' || !(age>3600000))continue;
    if(ignored.includes(key)){runs.delete(id);continue;}
    const path=`${base}/actions/runs/${id}/attempts/${run.run_attempt}/jobs`;
+   if(recentJobs(shared,path)?.jobs.length)continue;
    const first=await shared.get(jobPage(path,1),{signal});
    if(Number.isSafeInteger(first.total_count) && first.total_count>jobInventoryLimit){
     console.error(JSON.stringify({event:'automatic-ci-job-limit',runId:id,total:first.total_count}));

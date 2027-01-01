@@ -265,7 +265,7 @@ export async function main(args) {
         ...(result.pending?{pending:result.pending,busy:result.busy}:{})}));
     if(reconciling && result.code===0 && slots>1 && config.ci?.workflowPath==='.github/workflows/ci.yml'){
       const {automaticTick}=await import('./control.mjs'),{GithubApp}=await import('./github-app.mjs');
-      await automaticTick({configuration,config,api:new GithubApp(config.ci),signal:cancellation.signal,recover});
+      await automaticTick({configuration,config,api:new GithubApp(config.ci,{polling:true}),signal:cancellation.signal,recover});
     }
     return result.code;
   } catch(error) {

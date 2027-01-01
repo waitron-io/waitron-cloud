@@ -302,3 +302,25 @@ test('concurrent threshold replies share one recording attempt even when the led
  await withQuotaObserver(()=>Promise.all([app.request('/one'),app.request('/two')]),async()=>{writes++;await Promise.resolve();throw new Error('ledger refused');});
  assert.equal(writes,1);assert.equal(errors.length,1);
 });
+
+for(const [entries,size] of [[256,65536],[128,262144]])
+test(`polling retains ${entries} pages of ${size} bytes and reports once per hour`,async t=>{
+ const {GithubApp,withRequestCounts}=await import('./github-app.mjs'),rows=[];
+ t.mock.method(console,'error',line=>{const row=JSON.parse(line);if(row.event==='github-response-cache')rows.push(row);});
+ t.mock.timers.enable({apis:['Date','setInterval'],now:120000});
+ const payload=JSON.stringify('x'.repeat(size-2));
+ t.mock.method(globalThis,'fetch',async(url,{headers})=>headers['if-none-match']?
+  new Response(null,{status:304}):new Response(payload,{headers:{etag:'"page"'}}));
+ await withRequestCounts(async()=>{
+  const app=new GithubApp({},{polling:true});app.token=async()=>'private';
+  for(let i=0;i<entries;i++)await app.get('/page'+i);
+  await app.get('/page0');
+  await app.get('/extra');
+  t.mock.timers.tick(3599999);assert.equal(rows.length,0);
+  t.mock.timers.tick(1);assert.equal(rows.length,1);
+  assert.deepEqual(rows[0],{event:'github-response-cache',pid:process.pid,role:'controller',login:'installation',
+   entries,bytes:entries*size,evictions:1,notModified:1});
+  t.mock.timers.tick(3600000);assert.equal(rows.length,2);
+  assert.equal(rows[1].evictions,0);assert.equal(rows[1].notModified,0);
+ },'controller');
+});

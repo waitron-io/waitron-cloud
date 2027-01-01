@@ -472,8 +472,15 @@ test('the installed recovery entry also polls automatic CI after reconciling its
  const config=directory+'/configuration.json';writeFileSync(config,JSON.stringify({version:2,mode:'manual-slots',slots:6,state,hostGeneration:'test',host:'fixture.invalid',recipe:'/opt/waitron-disposable-fixture',repository:directory,
  ci:{...policy,appEnv:directory+'/app.env',appKey:directory+'/app.pem'}}));
  let reads=0;const get=GithubApp.prototype.get;t.after(()=>{GithubApp.prototype.get=get;});
- GithubApp.prototype.get=async path=>{if(path.endsWith('DISPOSABLE_TESTS_HOSTED_ATTEMPTS'))return {value:'{}'};if(path.includes('/runs?'))return {total_count:0,workflow_runs:[]};assert.ok(path.endsWith('DISPOSABLE_TESTS_HEAD'));reads++;return {value:''};};
+ let polling;
+ GithubApp.prototype.get=async function(path){polling=this;if(path.endsWith('DISPOSABLE_TESTS_HOSTED_ATTEMPTS'))return {value:'{}'};if(path.includes('/runs?'))return {total_count:0,workflow_runs:[]};assert.ok(path.endsWith('DISPOSABLE_TESTS_HEAD'));reads++;return {value:''};};
  const result=await main([config,'--once']);assert.equal(result,0);assert.equal(reads,1);
+ const payload=JSON.stringify('x'.repeat(70000));
+ t.mock.method(globalThis,'fetch',async(url,{headers})=>headers['if-none-match']?
+  new Response(null,{status:304}):new Response(payload,{headers:{etag:'"job"'}}));
+ for(let i=0;i<92;i++)await polling.request('/jobs/'+i,{authorization:'fixture'});
+ await polling.request('/jobs/0',{authorization:'fixture'});
+ assert.equal(polling.notModified,1);
 });
 
 for(const obsolete of ['advanced','closed','unavailable'])test(`automatic recovery isolates an ${obsolete} PR without touching its new work`,async t=>{
@@ -2564,4 +2571,26 @@ test('a full ledger admits work after archiving only completed attempts',async t
  assert.equal(result?.created,true);
  assert.deepEqual(Object.keys(leases.inspect().turns).sort(),['I:ci-700-2-9999','I:manual','I:next']);
  assert.deepEqual(JSON.parse(fs.readFileSync(config.state+'/'+fs.readdirSync(config.state).find(n=>n.endsWith('.json')))),Object.fromEntries(Array.from({length:9998},(_,i)=>['I:ci-700-1-'+(10001+i),history])));
+});
+
+test('old queued attempts reuse nonempty lists but need fresh evidence to cancel',async t=>{
+ const f=fixture(),get=f.api.get,jobLists=new Map(),posts=[];let reads=0;
+ t.mock.timers.enable({apis:['Date'],now:Date.now()});
+ Object.assign(f.run,{status:'queued',created_at:new Date(Date.now()-7200000).toISOString()});
+ f.api.get=async(path,options)=>{
+  if(path.includes('/runs?'))return path.includes('status=queued')?{total_count:1,workflow_runs:[f.run]}:{total_count:0,workflow_runs:[]};
+  if(path.includes('/jobs?'))reads++;
+  return get(path,options);
+ };
+ f.api.post=async path=>posts.push(path);
+ const leases={inspect:()=>({}),ignoreEmptyRun:()=>true};
+ const pass=()=>controller.readAutomaticPass({api:f.api,policy,leases,jobLists});
+ const first=await pass();
+ await controller.findAutomatic({api:first.api,policy,runs:first.runs,limit:6});
+ t.mock.timers.tick(30000);await pass();assert.equal(reads,1);
+ const key=[...jobLists.keys()][0];assert.ok(key);
+ t.mock.timers.tick(30000);f.jobs.length=0;await pass();
+ assert.equal(reads,2);assert.equal(posts.length,2);
+ jobLists.set(key,{jobs:[],total_count:0,observedAt:Date.now()});
+ f.jobs.push({id:906});await pass();assert.equal(reads,3);assert.equal(posts.length,2);
 });
