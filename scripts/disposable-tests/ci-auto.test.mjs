@@ -2625,7 +2625,8 @@ for(const scenario of ['one place','fill','refusal','expiry','late reply','rate 
  if(scenario==='rate limit')return assert.rejects(selection,{status:429});
  const jobs=await selection;
  if(overflow){assert.deepEqual(jobs.map(job=>job.jobId),[901]);assert.deepEqual(pages,[789]);return;}
- if(['expiry','late admission','late reply'].includes(scenario))assert.ok(logs.some(row=>row.event==='automatic-ci-diagnostic-budget'));
+ if(['expiry','late admission','late reply'].includes(scenario))assert.ok(logs.some(row=>
+  row.event==='automatic-ci-diagnostic-budget' && row.message==='selection stopped: pass budget'));
  assert.deepEqual(jobs.map(job=>job.jobId),scenario==='fill'?[991,992,901]:scenario==='refusal'?[992,901,902]:scenario==='one place'?[991]:scenario==='expiry'?[901,902,903]:[991,901,902]);
  assert.deepEqual(refused,scenario==='refusal'?[991]:[]);
  assert.deepEqual(pages,scenario==='expiry'?[789,790]:scenario==='one place'?[789,790,791]:[789,790,791,792]);
