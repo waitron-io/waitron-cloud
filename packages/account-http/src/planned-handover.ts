@@ -10,23 +10,19 @@ import {readAccountBody} from './request.ts';
 
 const windowMs=15_000,databaseMs=3_000,challengeCapacity=1024;
 type Challenge={nonce:string;deadline:number;reserved:boolean};
-type Source={id:string;venue_id:string;environment:string;public_key:string;revoked_at:Date|null;superseded_by:string|null;emergency_handover:EmergencyHandoverState|null};
+type Source={id:string;venue_id:string;public_key:string;revoked_at:Date|null;superseded_by:string|null;emergency_handover:EmergencyHandoverState|null};
 const invalid=()=>new InstallationError('invalid_proof');
 const denied=()=>new AccountHttpError(403,'permission_denied');
 const retry=()=>new AccountHttpError(503,'temporarily_unavailable',1);
 const notMoved=()=>new AccountHttpError(409,'handover_not_moved');
 
 export async function readHandoverSource(db:Pick<Pool,'query'>|PoolClient,id:string,lock=false){
- return (await db.query<Source>(`SELECT i.id,i.venue_id,v.environment,i.public_key,i.revoked_at,i.superseded_by,i.emergency_handover
-  FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1${lock?' FOR UPDATE OF i':''}`,[id])).rows[0];
+ return (await db.query<Source>(`SELECT id,venue_id,public_key,revoked_at,superseded_by,emergency_handover
+  FROM installations WHERE id=$1${lock?' FOR UPDATE':''}`,[id])).rows[0];
 }
 
-function currentSource(row:Source|undefined):row is Source{
+export function currentSource(row:Source|undefined):row is Source{
  return !!row&&!row.revoked_at&&!row.superseded_by;
-}
-
-export function currentTestSource(row:Source|undefined):row is Source{
- return currentSource(row)&&row.environment==='test';
 }
 
 export async function handoverTransaction<T>(pool:Pool,work:(client:PoolClient)=>Promise<T>){
@@ -42,21 +38,36 @@ export async function handoverTransaction<T>(pool:Pool,work:(client:PoolClient)=
  },{drain:stop});
 }
 
-type Reconnect=(client:PoolClient,venueId:string,installationId:string,policyLocked:boolean)=>Promise<void>;
+export type HandoverSettings={planMode:PlanMode;customerGuestMenu:boolean;
+ reconnect:(client:PoolClient,venueId:string,installationId:string,policyLocked:boolean)=>Promise<void>};
 
-/** A move that takes the backups along can go without an address. Callers hold the venue lock. */
+/** Takes the locks in the order an owner's approval does, before the box's row. The other order can deadlock with it. */
+export async function lockHandoverVenue(client:PoolClient,venueId:string,planMode:PlanMode){
+ const policy=await client.query('SELECT id FROM backup_verification_policy WHERE id=1 FOR SHARE SKIP LOCKED');
+ // Returned, not thrown: a finished emergency move is still read back after the service ends.
+ let refusal:Error|undefined;
+ try{await requireVenueService(client,venueId,'remote_access',planMode);}
+ catch(error){
+  if(!(error instanceof Error)||error.cause!=='venue_service_plan_required')throw error;
+  refusal=error;
+ }
+ await client.query('SELECT id FROM venues WHERE id=$1 FOR NO KEY UPDATE',[venueId]);
+ return {policyLocked:!!policy.rowCount,refusal};
+}
+
+/** Without access from outside, only the registration and backups move. Callers hold the venue lock. */
 export async function moveHandoverPlacement(client:PoolClient,placements:RemoteAccessStore,source:Source,keys:{cloudPublicKey:string;tunnelPublicKey:string},
- moveBackups?:(installationId:string)=>Promise<void>){
+ moveBackups:(installationId:string)=>Promise<void>){
  const {rows:[current]}=await client.query<{cell_id:string;port:number;off:boolean;staged:boolean}>(`SELECT p.cell_id,p.port,s.state='unconfigured' AS off,
    EXISTS(SELECT 1 FROM remote_cell_moves m WHERE m.venue_id=p.venue_id AND m.state IN ('staged','ready')) AS staged
   FROM remote_placements p JOIN installation_services s ON s.installation_id=p.installation_id AND s.service='remote_access'
   WHERE p.venue_id=$1 AND p.installation_id=$2
   FOR UPDATE OF p`,[source.venue_id,source.id]);
  const address=current?.off?undefined:current;
- if(current?.staged||!address&&!moveBackups)throw denied();
+ if(current?.staged)throw denied();
  const successor=await insertVenueInstallation(client,source.venue_id,keys.cloudPublicKey,source.id);
  const placement=address&&await placements.provisionInTransaction(client,successor.id,address.cell_id,keys.tunnelPublicKey,address.port);
- await moveBackups?.(successor.id);
+ await moveBackups(successor.id);
  return {installationId:successor.id,venueId:source.venue_id,placement};
 }
 
@@ -66,9 +77,9 @@ export class PlannedHandover {
  readonly #pool:Pool;
  readonly #planMode:PlanMode;
  readonly #customerGuestMenu:boolean;
- readonly #reconnect:Reconnect;
+ readonly #reconnect:HandoverSettings['reconnect'];
  readonly origin:string;
- constructor(pool:Pool,origin:string,{planMode,customerGuestMenu,reconnect}:{planMode:PlanMode;customerGuestMenu:boolean;reconnect:Reconnect}){
+ constructor(pool:Pool,origin:string,{planMode,customerGuestMenu,reconnect}:HandoverSettings){
   this.#pool=pool;this.origin=origin;this.#planMode=planMode;this.#customerGuestMenu=customerGuestMenu;this.#reconnect=reconnect;
   this.#placements=new RemoteAccessStore(pool,planMode,undefined,customerGuestMenu);
  }
@@ -104,15 +115,13 @@ export class PlannedHandover {
   // Keep the reservation through the entire window so a retry cannot begin a second write.
   challenge.reserved=true;
   try{return await handoverTransaction(this.#pool,async client=>{
-   const policy=await client.query('SELECT id FROM backup_verification_policy WHERE id=1 FOR SHARE SKIP LOCKED');
-   await requireVenueService(client,old.venue_id,'remote_access',this.#planMode);
-   // An owner's approval locks the venue before its box. The other order can deadlock with it.
-   await client.query('SELECT id FROM venues WHERE id=$1 FOR NO KEY UPDATE',[old.venue_id]);
+   const {policyLocked,refusal}=await lockHandoverVenue(client,old.venue_id,this.#planMode);
+   if(refusal)throw refusal;
    const locked=await readHandoverSource(client,old.id,true);
    if(!currentSource(locked)||locked.venue_id!==old.venue_id||locked.public_key!==old.public_key)throw denied();
    const {placement,...result}=await moveHandoverPlacement(client,this.#placements,locked,
     {cloudPublicKey:move.successorCloudPublicKey,tunnelPublicKey:move.successorTunnelPublicKey},
-    id=>this.#reconnect(client,old.venue_id,id,!!policy.rowCount));
+    id=>this.#reconnect(client,old.venue_id,id,policyLocked));
    await client.query('INSERT INTO installation_operations(installation_id,operation_id,digest,result) VALUES($1,$2,$3,$4)',
     [old.id,move.operationId,digest,result]);
    // Durable commit can outlast cancellation. Never hand a late write to PostgreSQL.

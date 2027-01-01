@@ -61,8 +61,8 @@ function plannedHandover(f:Fixture,settings:Partial<Parameters<typeof createAcco
   challenge:()=>post('/challenge',['planned-handover-challenge',successorKey]),
   submit:(nonce:string,target=app)=>post('',['planned-handover-submit',confirm(nonce)],target)};
 }
-function emergencyHandover(f:Fixture){
- const options={...f.options,emergencyHandover:true,config:{...f.options.config,production:false}};
+function emergencyHandover(f:Fixture,settings:Partial<Parameters<typeof createAccountApp>[0]>={}){
+ const options={...f.options,emergencyHandover:true,config:{...f.options.config,production:false},...settings};
  const app=createAccountApp(options),local=generateKeyPairSync('ed25519'),cloud=generateKeyPairSync('ed25519');
  const spare={sourceNodeId:randomUUID(),nodeId:randomUUID(),
   localPublicKey:local.publicKey.export({type:'spki',format:'der'}).toString('base64'),
@@ -84,7 +84,7 @@ function emergencyHandover(f:Fixture){
    body:JSON.stringify(['waitron-cloud-emergency-handover-v1',origin,f.v.venueId,f.v.installationId,operationId,record])});
   return post('emergency-handover',{payload:payload.toString('base64url'),signature:sign(null,payload,key).toString('base64url')},target);
  };
- return {options,post,spare,chart,submit,nominate:()=>post('renew',f.v.proof('renew',{emergencySpare:spare}))};
+ return {options,post,spare,chart,submit,nominate:(target=app)=>post('renew',f.v.proof('renew',{emergencySpare:spare}),target)};
 }
 
 test('the nominated spare moves the same address once and an exact retry reads it back',async t=>{
@@ -93,7 +93,7 @@ test('the nominated spare moves the same address once and an exact retry reads i
  const original=await f.store.provision(f.v.installationId,f.cellId,f.key);
  const h=emergencyHandover(f),nominated=await h.nominate();
  assert.equal(nominated.status,200,await nominated.text());
- assert.throws(()=>createAccountApp({...h.options,config:{...h.options.config,production:true}}),/emergency_handover.test_mode_required/);
+ assert.throws(()=>createAccountApp({...h.options,leaseIssuer:undefined}),/emergency_handover.installation_issuer_required/);
  const plannedOnly=createAccountApp({...h.options,emergencyHandover:false,plannedHandover:true});
  assert.equal((await h.submit(plannedOnly)).status,404);
  const first=await h.submit();
@@ -248,13 +248,20 @@ for(const access of [true,false])test(`a planned move takes a live venue's backu
  assert.deepEqual(await repeat.json(),moved);
 });
 
-test('a planned move and an owner approving the same live box at once both finish',async t=>{
+for(const kind of ['a planned','an emergency'])test(`${kind} move and an owner approving the same live box at once both finish`,async t=>{
  const f=await fixture();t.after(()=>f.db.close());
  const {cell,backups,settings}=await liveVenue(f);
  await f.store.provision(f.v.installationId,cell.id,f.key);
- const h=plannedHandover(f,settings),challenge=await h.challenge();
- assert.equal(challenge.status,200,await challenge.clone().text());
- const {nonce}=await challenge.json();
+ let submit:()=>Promise<Response>;
+ if(kind==='a planned'){
+  const h=plannedHandover(f,settings),challenge=await h.challenge();
+  assert.equal(challenge.status,200,await challenge.clone().text());
+  const {nonce}=await challenge.json();submit=async()=>h.submit(nonce);
+ }else{
+  const h=emergencyHandover(f,settings),nominated=await h.nominate();
+  assert.equal(nominated.status,200,await nominated.text());
+  submit=async()=>h.submit();
+ }
  const binding={operationId:randomUUID(),installationKey:f.v.installationKey,venueId:f.v.venueId,environment:'production',
   organisationId:f.v.organisationId,legalBusinessId:f.v.legalBusinessId},registrations=new RegistrationStore(f.db.pool);
  await registrations.start(binding);await registrations.approveCloud(binding,f.v.accountId);await registrations.approveLocal(binding,randomUUID());
@@ -264,7 +271,7 @@ test('a planned move and an owner approving the same live box at once both finis
   const pid=(await holder.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
   const approval=registrations.complete(binding);void approval.catch(()=>{});
   const approving=await blocked(f,pid);
-  const move=h.submit(nonce);await blocked(f,approving);
+  const move=submit();await blocked(f,approving);
   await holder.query('COMMIT');
   const [approved,response]=await Promise.all([approval,move]);
   assert.equal(approved.installationId,f.v.installationId);
@@ -278,6 +285,59 @@ test('a planned move takes the backups along in test venue mode too',async t=>{
  const backups=await backedUp(f),h=plannedHandover(f,{captures:backups.captures});
  const challenge=await h.challenge();assert.equal(challenge.status,200,await challenge.clone().text());
  const moved=await h.submit((await challenge.json()).nonce);assert.equal(moved.status,200,await moved.clone().text());
+ assert.equal(await backups.owner(),(await moved.json()).installationId);
+});
+
+for(const access of [true,false])test(`an emergency move takes a live venue's backups to the new box with outside access ${access?'on':'off'}`,async t=>{
+ const f=await fixture();t.after(()=>f.db.close());
+ const {cell,backups,settings}=await liveVenue(f);
+ const original=access?await f.store.provision(f.v.installationId,cell.id,f.key):undefined;
+ // The box keeps the assigned staff name while the portal shows the owner's own.
+ await f.db.pool.query("UPDATE remote_hostnames SET hostname='staff.cafe.example.test' WHERE kind='staff'");
+ const h=emergencyHandover(f,settings),off=createAccountApp({...h.options,emergencyHandover:false});
+ assert.equal((await h.nominate(off)).status,401);
+ const nominated=await h.nominate();
+ assert.equal(nominated.status,200,await nominated.text());
+ assert.equal((await h.submit(off)).status,404);
+ const response=await h.submit();
+ assert.equal(response.status,200,await response.clone().text());
+ const moved=await response.json();
+ assert.notEqual(moved.installationId,f.v.installationId);
+ assert.deepEqual(moved,{installationId:moved.installationId,venueId:f.v.venueId,
+  ...(original&&{placement:{...original,installationId:moved.installationId,peerPublicKey:h.spare.tunnelPublicKey}})});
+ assert.equal(await backups.owner(),moved.installationId);
+ const {rows}=await f.db.pool.query('SELECT installation_id FROM remote_placements');
+ assert.deepEqual(rows,access?[{installation_id:moved.installationId}]:[]);
+ const repeat=await h.submit(createAccountApp({...h.options,pool:f.db.secondPool}));
+ assert.equal(repeat.status,200,await repeat.clone().text());
+ assert.deepEqual(await repeat.json(),moved);
+ const retired=await h.post('renew',f.v.proof('renew'));
+ assert.equal(retired.status,403);
+ assert.deepEqual(await retired.json(),{error:'revoked',emergencyChart:h.chart});
+});
+test('a live venue refuses a spare its box did not name in the last 24 hours',async t=>{
+ const f=await fixture();t.after(()=>f.db.close());
+ const {cell,backups,settings}=await liveVenue(f);
+ await f.store.provision(f.v.installationId,cell.id,f.key);
+ const h=emergencyHandover(f,settings);
+ let now=Date.now();t.mock.method(Date,'now',()=>now);
+ assert.equal((await h.submit()).status,403);
+ const nominated=await h.nominate();
+ assert.equal(nominated.status,200,await nominated.text());
+ assert.equal((await emergencyHandover(f,settings).submit()).status,401);
+ now+=86_400_000;
+ assert.equal((await h.submit()).status,403);
+ assert.equal(await backups.owner(),f.v.installationId);
+ assert.deepEqual((await f.db.pool.query('SELECT id FROM installations WHERE revoked_at IS NULL')).rows,[{id:f.v.installationId}]);
+ now-=1;
+ assert.equal((await h.submit()).status,200);
+});
+test('an emergency move takes the backups along in test venue mode too',async t=>{
+ const f=await fixture('test-venue-levels');t.after(()=>f.db.close());
+ await startGuestMenuTrial(f.db.pool,f.v);await f.store.provision(f.v.installationId,f.cellId,f.key);
+ const backups=await backedUp(f),h=emergencyHandover(f,{captures:backups.captures});
+ assert.equal((await h.nominate()).status,200);
+ const moved=await h.submit();assert.equal(moved.status,200,await moved.clone().text());
  assert.equal(await backups.owner(),(await moved.json()).installationId);
 });
 test('a planned move refuses the wrong venue, signer or nonce and leaves the original placement intact',async()=>{
