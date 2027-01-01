@@ -2595,7 +2595,9 @@ test('old queued attempts reuse nonempty lists but need fresh evidence to cancel
  f.jobs.push({id:906});await pass();assert.equal(reads,3);assert.equal(posts.length,2);
 });
 
-for(const scenario of ['one place','fill','refusal','expiry','late reply','rate limit'])test('changes before older tests: '+scenario,async()=>{
+for(const scenario of ['one place','fill','refusal','expiry','late reply','rate limit','overflow','cancel','late admission'])test('changes before older tests: '+scenario,async t=>{
+ const cancelled=new AbortController(),logs=[],overflow=scenario==='overflow';
+ t.mock.method(console,'error',line=>logs.push(JSON.parse(line)));
  const f=fixture(),get=f.api.get,runs=new Map([[789,f.run]]),pages=[],refused=[],budget=new AbortController();
  const planners=new Map();
  for(const id of [790,791,792]){
@@ -2606,18 +2608,24 @@ for(const scenario of ['one place','fill','refusal','expiry','late reply','rate 
   const id=Number(/\/runs\/(\d+)/.exec(path)?.[1]);
   if(path.includes('/jobs?')){
    pages.push(id);
+   if(id===792 && scenario==='cancel'){cancelled.abort();budget.abort();throw cancelled.signal.reason;}
    if(id===792 && scenario==='expiry'){budget.abort();throw budget.signal.reason;}
    if(id===792 && scenario==='late reply')budget.abort();
    if(id===792 && scenario==='rate limit')throw Object.assign(new Error('limited'),{status:429});
    if(planners.has(id))return {total_count:1,jobs:[planners.get(id)]};
   }
+  if(path.endsWith('/runs/792') && scenario==='late admission')budget.abort();
   if(path.endsWith('/runs/'+id))return id===791 && scenario==='refusal'?{...runs.get(id),head_sha:execution}:runs.get(id);
   return get(path,options);
  }};
- const selection=controller.findAutomatic({api,policy,runs,limit:scenario==='one place'?1:3,
+ const selection=controller.findAutomatic({api,policy,runs,limit:overflow || scenario==='one place'?1:3,
+  signal:cancelled.signal,untouched:overflow,onePerRun:overflow,
   budgetSignal:budget.signal,onRefused:job=>refused.push(job.jobId)});
+ if(scenario==='cancel')return assert.rejects(selection,{name:'AbortError'});
  if(scenario==='rate limit')return assert.rejects(selection,{status:429});
  const jobs=await selection;
+ if(overflow){assert.deepEqual(jobs.map(job=>job.jobId),[901]);assert.deepEqual(pages,[789]);return;}
+ if(['expiry','late admission','late reply'].includes(scenario))assert.ok(logs.some(row=>row.event==='automatic-ci-diagnostic-budget'));
  assert.deepEqual(jobs.map(job=>job.jobId),scenario==='fill'?[991,992,901]:scenario==='refusal'?[992,901,902]:[991]);
  assert.deepEqual(refused,scenario==='refusal'?[991]:[]);
  assert.deepEqual(pages,scenario==='one place'?[789,790,791]:[789,790,791,792]);
