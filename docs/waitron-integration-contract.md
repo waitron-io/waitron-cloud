@@ -2583,7 +2583,7 @@ curl "$CLOUD_ORIGIN/api/account/translation-consent" \
   --cookie "__Host-cloud_session=$SESSION_TOKEN" \
   -H "Origin: $CLOUD_ORIGIN" -H "X-CSRF-Token: $CSRF_TOKEN" \
   -H 'Content-Type: application/json' \
-  --data '{"venueId":"11111111-1111-4111-8111-111111111111","choice":"agree","consentVersion":"providers-2026-10-14"}'
+  --data '{"venueId":"11111111-1111-4111-8111-111111111111","choice":"agree","consentVersion":"providers-2027-01-01"}'
 ```
 
 The reply lists every venue you currently own, including venues without an installation:

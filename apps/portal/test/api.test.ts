@@ -180,7 +180,7 @@ test('translation consent writes carry the unique browser token and never retry'
  t.after(()=>{for(const [key,prior] of [['location',priorLocation],['document',priorDocument]] as const){if(prior)Object.defineProperty(globalThis,key,prior);else Reflect.deleteProperty(globalThis,key);}});
  let options:RequestInit|undefined,calls=0;
  t.mock.method(globalThis,'fetch',async(_url:unknown,init?:RequestInit)=>{calls++;options=init;return Response.json({consents:[]});});
- const body={venueId:'12345678-1234-4234-8234-123456789abc',choice:'agree',consentVersion:'providers-2026-10-14'};
+ const body={venueId:'12345678-1234-4234-8234-123456789abc',choice:'agree',consentVersion:'providers-2027-01-01'};
  await accountRequest('/translation-consent',body);
  assert.equal((options?.headers as Record<string,string>)['X-CSRF-Token'],'browser-proof');
  assert.equal(options?.method,'POST');assert.equal(options?.body,JSON.stringify(body));assert.equal(options?.credentials,'same-origin');assert.equal(calls,1);

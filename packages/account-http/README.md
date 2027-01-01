@@ -916,7 +916,7 @@ Use `GET /api/account/translation-consent` to list the consent state of every ve
 you own, including venues without an installation. `POST` records your choice:
 
 ```json
-{"venueId":"11111111-1111-4111-8111-111111111111","choice":"agree","consentVersion":"providers-2026-10-14"}
+{"venueId":"11111111-1111-4111-8111-111111111111","choice":"agree","consentVersion":"providers-2027-01-01"}
 ```
 
 Use your venue's id. To withdraw, send the same id with `"choice":"withdraw"` and

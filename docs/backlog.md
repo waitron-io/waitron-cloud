@@ -394,6 +394,7 @@ order. Remote access matters most because Waitron's customer-facing features wai
    venue is recovered, how much data a failure can lose, and uptime. The terms must also
    carry the content rules the EU Digital Services Act requires
    ([D731](#eu-digital-services-act-duties-d731)).
+   Ask the privacy adviser to cover menu translation in the notice. Names visible only to staff and reasons for cancellations, comps and discounts can also go to OpenAI (Anthropic and Google are candidates). Cloud deletes the text on release or during [cleanup](../packages/translation/README.md#spending-and-retained-text), from 24 hours after completion or, for unfinished jobs, submission.
 6. **Support and the operator console.** The owner approved the
    [D609 design](superpowers/specs/2026-11-07-cloud-operator-console-support-design.md) on 8 November 2026.
    Sending reports, voting and anonymous comments work in local rehearsals.

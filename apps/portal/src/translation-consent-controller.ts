@@ -1,7 +1,7 @@
 import {bodyRefusal} from './body-refusal.ts';
 import {accountRequest,type ApiResult} from './api.ts';
 import type {Copy} from './locale.ts';
-export const translationConsentVersion='providers-2026-10-14';
+export const translationConsentVersion='providers-2027-01-01';
 export interface TranslationConsent {venueId:string;consented:boolean;consentedAt:string|null}
 export class TranslationConsentController {
  consents:TranslationConsent[]=[];loaded=false;loadAttempted=false;pending=false;error:keyof Copy|undefined;errorVenueId:string|undefined;

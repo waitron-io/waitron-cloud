@@ -30,5 +30,5 @@ export async function readyForTranslation(db:Awaited<ReturnType<typeof database>
 
 export async function giveConsent(db:Awaited<ReturnType<typeof database>>,v:{venueId:string;organisationId:string;accountId:string}){
  await db.pool.query(`INSERT INTO translation_consents(id,venue_id,organisation_id,account_id,consent_version,providers)
-  VALUES($1,$2,$3,$4,'providers-2026-10-14',ARRAY['openai','anthropic','google'])`,[randomUUID(),v.venueId,v.organisationId,v.accountId]);
+  VALUES($1,$2,$3,$4,'providers-2027-01-01',ARRAY['openai','anthropic','google'])`,[randomUUID(),v.venueId,v.organisationId,v.accountId]);
 }

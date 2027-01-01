@@ -88,7 +88,7 @@ for (const action of actions) for (const wait of waits) for (const status of [42
       assert.equal(new Headers(request.headers).has('X-CSRF-Token'), false);
     } else {
       assert.deepEqual(JSON.parse(String(request.body)), action === 'agree'
-        ? {venueId, choice: 'agree', consentVersion: 'providers-2026-10-14'}
+        ? {venueId, choice: 'agree', consentVersion: 'providers-2027-01-01'}
         : {venueId, choice: 'withdraw'});
       assert.equal(new Headers(request.headers).get('X-CSRF-Token'), 'consent-retry-proof');
     }

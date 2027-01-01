@@ -24,13 +24,7 @@ for(const locale of ['en','es'] as const)test(`${locale}: a refused request says
 
 test('portal wording in English and Spanish', () => {
   const words = {
-    translationConsentSent: ['Sent when you translate:', 'Se envían al traducir:'],
-    translationConsentSentWhat: ['your menu’s names, descriptions and categories, names only staff see, and discount or cancel reasons.', 'nombres, descripciones y categorías de tu carta, nombres que solo ve el personal y motivos de cancelación y descuento.'],
-    translationConsentTo: ['To an AI service:', 'A un servicio de inteligencia artificial:'],
-    translationConsentToWhom: ['OpenAI, Anthropic or Google.', 'OpenAI, Anthropic o Google.'],
-    translationConsentDeleted: ['Deleted from Waitron Cloud:', 'Se borran de Waitron Cloud:'],
-    translationConsentDeletedWhen: ['when your box has the translations, or after 24 hours.', 'cuando tu servidor tenga las traducciones, o pasadas 24\u00a0horas.'],
-    translationConsentPersonal: ['Don’t put personal details in any of it.', 'No pongas datos personales en estos textos.'],
+    translationConsentDescription: ['The translation service uses AI to automatically translate customer-facing names and descriptions into all of the languages used in your restaurant. It also corrects typos and suggests improvements to the original text.', 'El servicio de traducción usa IA para traducir automáticamente los nombres y las descripciones que ven tus clientes a todos los idiomas de tu restaurante. También corrige las erratas y propone mejoras del texto original.'],
     translationConsentOn: ['Menu translation is allowed.', 'La traducción de la carta está permitida.'],
     translationConsentUncertain: ['We could not confirm your choice.', 'No hemos podido confirmar tu elección.'],
     remoteConnectedRequired: ['Remote access comes with the Connected plan.', 'El plan Connected incluye el acceso remoto.'],
@@ -105,9 +99,9 @@ test('portal wording in English and Spanish', () => {
   assert.deepEqual(Object.fromEntries(keys.map(key => [key, [translations.en[key], translations.es[key]]])), words);
 });
 
-test('the portal says venue, never restaurant, and the recovery page says what stops Cloud access', () => {
+test('only translation consent says restaurant, and the recovery page says what stops Cloud access', () => {
   for (const locale of ['en', 'es'] as const)
-    assert.deepEqual(Object.values(translations[locale]).flatMap(text => typeof text === 'string' ? text : Object.values(text)).filter(text => /restaurant/i.test(text)), []);
+    assert.deepEqual(Object.values(translations[locale]).flatMap(text => typeof text === 'string' ? text : Object.values(text)).filter(text => /restaurant/i.test(text)), [translations[locale].translationConsentDescription]);
   assert.equal(translations.en.recoveryReplacementStopAccess, 'Closing recovery access only stops new recovery requests. Removing the venue stops the box’s Cloud access.');
   assert.equal(translations.es.recoveryReplacementStopAccess, 'Cerrar el acceso de recuperación solo impide nuevas solicitudes. Al quitar el local, el servidor pierde el acceso a Cloud.');
 });

@@ -21,7 +21,7 @@ async function consent(session:SessionCredentials,body?:unknown,headers:Record<s
  return app.request(origin+path,{method,headers:{origin,'content-type':'application/json',cookie:'__Host-cloud_session='+session.token,'x-csrf-token':session.csrfToken,...headers},
   ...(body===undefined?{}:{body:JSON.stringify(body)})},bindings());
 }
-const agree=(venueId:string)=>({venueId,choice:'agree',consentVersion:'providers-2026-10-14'});
+const agree=(venueId:string)=>({venueId,choice:'agree',consentVersion:'providers-2027-01-01'});
 const rows=async(venueId:string)=>(await db.pool.query('SELECT account_id,consent_version,providers,consented_at,withdrawn_at FROM translation_consents WHERE venue_id=$1 ORDER BY consented_at',[venueId])).rows;
 async function status(response:Response,expected:number,error?:string){
  assert.equal(response.status,expected);
@@ -43,7 +43,7 @@ test('an owner lists, agrees and withdraws without renewing the session',async()
  const view=await agreed.json() as {consents:{venueId:string;consented:boolean;consentedAt:string}[]};
  const saved=await rows(v.venueId);assert.equal(saved.length,1);
  assert.deepEqual(view,{consents:[{venueId:v.venueId,consented:true,consentedAt:saved[0]!.consented_at.toISOString()}]});
- assert.deepEqual([saved[0]!.account_id,saved[0]!.consent_version,saved[0]!.providers],[v.accountId,'providers-2026-10-14',['openai','anthropic','google']]);
+ assert.deepEqual([saved[0]!.account_id,saved[0]!.consent_version,saved[0]!.providers],[v.accountId,'providers-2027-01-01',['openai','anthropic','google']]);
  await status(await consent(session,agree(v.venueId)),200);assert.equal((await rows(v.venueId)).length,1);
  assert.deepEqual(await (await consent(session,{venueId:v.venueId,choice:'withdraw'})).json(),{consents:[{venueId:v.venueId,consented:false,consentedAt:null}]});
  assert.ok((await rows(v.venueId))[0]!.withdrawn_at);
@@ -108,7 +108,7 @@ test('disabled and ended accounts cannot read or change consent',async()=>{
 test('an unknown field, invalid choice, missing or stray version and invalid venue are refused',async()=>{
  const {v,session}=await owner();
  const bodies=[{...agree(v.venueId),accountId:'x'},{...agree(v.venueId),organisationId:v.organisationId},{...agree(v.venueId),providers:['openai']},
-  {...agree(v.venueId),choice:'maybe'},{venueId:v.venueId,choice:'agree'},{venueId:v.venueId,choice:'withdraw',consentVersion:'providers-2026-10-14'},
+  {...agree(v.venueId),choice:'maybe'},{venueId:v.venueId,choice:'agree'},{venueId:v.venueId,choice:'withdraw',consentVersion:'providers-2027-01-01'},
   {...agree(v.venueId),consentVersion:'providers-2026-01-01'},agree('not-a-venue'),{...agree(v.venueId),venueId:42},{...agree(v.venueId),consentVersion:null},[],null];
  for(const body of bodies)await status(await consent(session,body),400,'invalid_input');
  await status(await consent(session,agree(randomUUID())),403,'permission_denied');

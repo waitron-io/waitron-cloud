@@ -11,7 +11,7 @@ const consentedAt='2026-10-01T12:00:00.000Z';
 before(async()=>{db=await database();});after(async()=>db?.close());
 async function consent(v:{venueId:string;organisationId:string;accountId:string}){
  await db.pool.query(`INSERT INTO translation_consents(id,venue_id,organisation_id,account_id,consent_version,providers,consented_at)
-  VALUES($1,$2,$3,$4,'providers-2026-10-14',ARRAY['openai','anthropic','google'],$5)`,[randomUUID(),v.venueId,v.organisationId,v.accountId,consentedAt]);
+  VALUES($1,$2,$3,$4,'providers-2027-01-01',ARRAY['openai','anthropic','google'],$5)`,[randomUUID(),v.venueId,v.organisationId,v.accountId,consentedAt]);
 }
 async function measuredListing(accountId:string){
  return transaction(db.pool,async client=>{
@@ -100,7 +100,7 @@ test(`listing cannot combine old authority with consent recorded after ${name}`,
      await concurrent.query(change,[viewer]);
      await concurrent.query('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1 AND organisation_id=$2',[viewer,v.organisationId]);
      await concurrent.query('UPDATE organisation_memberships SET is_owner=true WHERE account_id=$1 AND organisation_id=$2',[v.accountId,v.organisationId]);
-     await agreeConsent(concurrent,v.accountId,{venueId:v.venueId,consentVersion:'providers-2026-10-14'});
+     await agreeConsent(concurrent,v.accountId,{venueId:v.venueId,consentVersion:'providers-2027-01-01'});
     });
    }
    return result;

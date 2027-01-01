@@ -120,7 +120,7 @@ for(const replacement of ['same owner','other owner'] as const)test('allowance c
   await holder.query('UPDATE translation_consents SET withdrawn_at=clock_timestamp() WHERE id=$1',[f.consentId]);
   const consentId=randomUUID(),accountId=replacement==='same owner'?f.v.accountId:f.other;
   await holder.query(`INSERT INTO translation_consents(id,venue_id,organisation_id,account_id,consent_version,providers)
-   VALUES($1,$2,$3,$4,'providers-2026-10-14',ARRAY['openai','anthropic','google'])`,[consentId,f.v.venueId,f.v.organisationId,accountId]);
+   VALUES($1,$2,$3,$4,'providers-2027-01-01',ARRAY['openai','anthropic','google'])`,[consentId,f.v.venueId,f.v.organisationId,accountId]);
   await holder.query('COMMIT');await assert.rejects(pending,{code:'consent_required'});
   if(replacement==='other owner'){await f.db.pool.query('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1',[f.v.accountId]);await f.db.pool.query('UPDATE organisation_memberships SET is_owner=true WHERE account_id=$1',[f.other]);}
   assert.deepEqual(await f.run(),{accountId,consentId});

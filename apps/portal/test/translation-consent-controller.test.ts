@@ -16,7 +16,7 @@ test('agree and withdraw send the contract bodies and show the answer',async()=>
   calls.push({path,...(body?{body}:{})});if(body)on=body.choice==='agree';return listed(on) as ApiResult<T>;});
  c.account('one');await c.load();assert.equal(c.consented(venueId),false);
  await c.agree(venueId);
- assert.deepEqual(calls.at(-1),{path:'/translation-consent',body:{venueId,choice:'agree',consentVersion:'providers-2026-10-14'}});
+ assert.deepEqual(calls.at(-1),{path:'/translation-consent',body:{venueId,choice:'agree',consentVersion:'providers-2027-01-01'}});
  assert.equal(c.consented(venueId),true);
  await c.withdraw(venueId);
  assert.deepEqual(calls.at(-1),{path:'/translation-consent',body:{venueId,choice:'withdraw'}});
@@ -80,5 +80,5 @@ for(const [status,cause] of [[408,'Interrupted'],[413,'Size'],[415,'Format']] as
  });
  c.account('owner');c.consents=listed(false).value.consents;await c[action](venueId);
  assert.equal(c.error,`translationConsentRequest${cause}`);assert.equal(c.errorVenueId,venueId);assert.equal(c.pending,false);assert.equal(c.consented(venueId),false);
- assert.deepEqual(calls,[{path:'/translation-consent',body:{venueId,choice:action,...(action==='agree'?{consentVersion:'providers-2026-10-14'}:{})}}]);
+ assert.deepEqual(calls,[{path:'/translation-consent',body:{venueId,choice:action,...(action==='agree'?{consentVersion:'providers-2027-01-01'}:{})}}]);
 });

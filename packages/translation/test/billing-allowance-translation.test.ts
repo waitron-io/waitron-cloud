@@ -165,7 +165,7 @@ for(const change of ['withdrawn','replaced'] as const)test('translation admissio
   assert.equal(waiting,true,'service admission must wait for the exact consent lock');
   await holder.query('UPDATE translation_consents SET withdrawn_at=clock_timestamp() WHERE venue_id=$1',[f.v.venueId]);
   if(change==='replaced')await holder.query(`INSERT INTO translation_consents(id,venue_id,organisation_id,account_id,consent_version,providers)
-   VALUES($1,$2,$3,$4,'providers-2026-10-14',ARRAY['openai','anthropic','google'])`,[randomUUID(),f.v.venueId,f.v.organisationId,f.v.accountId]);
+   VALUES($1,$2,$3,$4,'providers-2027-01-01',ARRAY['openai','anthropic','google'])`,[randomUUID(),f.v.venueId,f.v.organisationId,f.v.accountId]);
   await holder.query('COMMIT');await assert.rejects(pending,{code:'consent_required'});assert.deepEqual(await f.rows(),[]);
   assert.equal((await f.db.pool.query('SELECT count(*) FROM translation_jobs')).rows[0].count,'0');
  }finally{await holder.query('ROLLBACK');await pending?.catch(()=>{});holder.release();await f.db.close();}
