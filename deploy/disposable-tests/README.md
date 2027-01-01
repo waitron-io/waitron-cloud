@@ -532,9 +532,14 @@ and leaves 16 GiB for the host. It checks that budget under both the controller'
 existing ledger lock and the host's existing lock. Uncertain guest cleanup keeps its
 charge until absence is confirmed. The controller tries a fitting identifier on either
 host; workers try their selected identifier first and retain older pending memory charges
-when trying another host. Within the existing oldest-run-first order,
-jobs use their own creation times; when the next eligible job fits nowhere, later small
-jobs wait for it.
+when trying another host. Automatic pickup tries waiting server-labelled `changes`
+jobs first, so later runs can plan their tests. It then fills the remaining places
+with other jobs. Within each group, ordinary runs precede mutation runs, older runs
+come first and jobs use their own creation times. When the next eligible job fits
+nowhere, later small jobs wait for it. If the selection time runs out during the
+scan, pickup keeps the jobs already admitted. The separate move to GitHub keeps
+its own order. See the “changes before older tests” cases in
+`node --test scripts/disposable-tests/ci-auto.test.mjs`.
 A memory-full host remains healthy. A late host refusal after reservation is logged
 as “Host capacity refused after reservation”; cleanup runs. Once the guest
 is proved absent, the job gets the single retry described below. Cleanup-aware waiting after reservation is outside this cut. Four reserved physical cores and the disk reserve

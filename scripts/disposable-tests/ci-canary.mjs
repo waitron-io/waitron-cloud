@@ -568,11 +568,17 @@ export async function findAutomatic({api,policy,limit,signal,budgetSignal,exclud
   for(const run of inventory.workflow_runs)runs.set(run.id,run);
  }
  if(!observed)await addRecentRuns({api:upstream,policy,signal,runs});
- pickup:for(const run of [...runs.values()].sort((a,b)=>Number(a.path===mutationPath)-Number(b.path===mutationPath) ||
-  (a.created_at??'').localeCompare(b.created_at??'') || a.id-b.id)){
+ const queue=[...runs.values()].sort((a,b)=>Number(a.path===mutationPath)-Number(b.path===mutationPath) ||
+  (a.created_at??'').localeCompare(b.created_at??'') || a.id-b.id).map(run=>({run}));
+ // Append tests behind every unscanned run so a later changes job can take the last place.
+ pickup:for(const {run,deferred} of queue){
+  cancellation?.throwIfAborted();
+  if(budgetSignal?.aborted)return found;
   if(excludeRuns.has(run.id) || hosted[run.id]===run.run_attempt || hosted[run.id]===run.run_attempt+1)continue;
   let candidate;
   try{
+  let jobs=deferred;
+  if(!jobs){
   if(!['pull_request','push','schedule','workflow_dispatch'].includes(run.event) || !Number.isSafeInteger(run.run_attempt) || run.run_attempt<1 || run.repository?.id!==policy.repositoryId || run.head_repository?.id!==policy.repositoryId ||
    (!(run.workflow_id===policy.workflowId && run.path===policy.workflowPath) && !mutationRun(policy,run)) || !activeRun(policy,run))continue;
   let reason;
@@ -589,19 +595,29 @@ export async function findAutomatic({api,policy,limit,signal,budgetSignal,exclud
   const inventory=await jobInventory(api,`${base}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs`,signal);
   assert.ok(Number.isSafeInteger(inventory.total_count) && inventory.total_count<=jobInventoryLimit && inventory.jobs.length===inventory.total_count,'Incomplete automatic job inventory');
   if(untouched && inventory.jobs.some(startedWork))continue;
-  for(const job of [...inventory.jobs].sort((a,b)=>{
+  jobs=[...inventory.jobs].sort((a,b)=>{
    const first=Date.parse(a.created_at??a.started_at),second=Date.parse(b.created_at??b.started_at);
    return Number.isFinite(first)&&Number.isFinite(second)?first-second||a.id-b.id:0;
-  })){
-   if(!waitingJob(run,job))continue;
+  }).filter(job=>waitingJob(run,job));
+  }
+  const later=[];
+  for(const job of jobs){
+   if(!untouched && !onePerRun && !deferred && job.name!=='changes'){later.push(job);continue;}
+   signal?.throwIfAborted();
    const key=ordinaryKey(job.name,job.labels);
    candidate={runId:run.id,jobId:job.id,name:job.name,label:`dt-${policy.repositoryId}-${run.id}-${run.run_attempt}-${key}`};
    const ci=await findOrdinary({api,policy,approvedHead:run.head_sha,runId:run.id,jobId:job.id,automatic:true,requireHostedRouting:untouched,signal});
+   signal?.throwIfAborted();
    if(ci)found.push(ci);
    if(found.length===limit)break pickup;
    if(ci && onePerRun)break;
   }
-  }catch(error){signal?.throwIfAborted();if(error.status===401 || error.status===403 || Number.isFinite(error.retryAt))throw error;console.error(JSON.stringify({event:'automatic-ci-refused',runId:run.id,error:error.message}));
+  if(later.length)queue.push({run,deferred:later});
+  }catch(error){
+   cancellation?.throwIfAborted();
+   if(error.status===401 || error.status===403 || error.status===429 || Number.isFinite(error.retryAt))throw error;
+   if(budgetSignal?.aborted)return found;
+   console.error(JSON.stringify({event:'automatic-ci-refused',runId:run.id,error:error.message}));
    if(candidate && error.code==='ERR_ASSERTION' && onRefused)try{await onRefused(candidate);}catch(fallbackError){
     signal?.throwIfAborted();console.error(JSON.stringify({event:'automatic-ci-refused-fallback-pending',runId:run.id,error:fallbackError.message}));
    }
