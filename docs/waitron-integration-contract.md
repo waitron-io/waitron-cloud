@@ -5314,8 +5314,9 @@ Cloud passes back the box's own 4xx when it is JSON, with its `Retry-After`. A 4
 
 ## Planned handover on Test Cloud
 
-Keep `CLOUD_TEST_PLANNED_HANDOVER` off until the paired wipe-and-rejoin rehearsal
-passes. In test venue mode, the replacement box signs both requests with its new
+Live and preparation venues use the same requests when `CLOUD_BOX_MOVES=true`. It is off by default.
+On Test Cloud, keep `CLOUD_TEST_PLANNED_HANDOVER` off until the paired wipe-and-rejoin rehearsal
+passes. The replacement box signs both requests with its new
 Cloud key. Use action `planned-handover`, the old installation ID, an empty lease
 and a fresh outer request ID for each request. The old box's signed confirmation
 contains the shared handover ID and binds the replacement keys to the challenge.
@@ -5327,8 +5328,10 @@ to `/api/installations/planned-handover/challenge` to receive `{nonce}`. POST
 `["planned-handover-submit", {"payload":"…","signature":"…"}]` to
 `/api/installations/planned-handover` with the old box's confirmation. A `200`
 returns `{installationId,venueId,placement}` with the same hostnames and the new
-tunnel key. Use the new installation ID to renew and request a new staff
-certificate. [Shared format and rollout checks](superpowers/plans/2026-12-02-d684-menu-handover.md)
+tunnel key. When access from outside is off, the box sends the same requests and
+Cloud leaves `placement` out of the reply: `{installationId,venueId}`. Cloud
+also moves backup storage to the new installation, and warns its operator if that fails. Use the new installation ID to renew and,
+with access on, request a new staff certificate. [Shared format and rollout checks](superpowers/plans/2026-12-02-d684-menu-handover.md)
 
 On a missing reply or a `5xx` error, repeat the submission with the same
 confirmation and a fresh outer request ID. On `429`, wait for `Retry-After`

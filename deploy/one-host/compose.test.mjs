@@ -147,6 +147,12 @@ test('one-host lets a preparation venue go live only when the setting is on', ()
   }
 });
 
+test('one-host lets Cloud move to another box only when the setting is on', () => {
+  for (const [overrides, expected] of [[{}, 'false'], [{CLOUD_BOX_MOVES: 'true'}, 'true']]) {
+    assert.equal(deployment(overrides).services.account.environment.CLOUD_BOX_MOVES, expected);
+  }
+});
+
 test('one-host runs the email worker only when its profile is on', () => {
   const smtp = {CLOUD_SMTP_HOST: 'relay.example.test', CLOUD_SMTP_PORT: '2465', CLOUD_SMTP_USER: 'sample-user',
     CLOUD_SMTP_PASSWORD: 'sample-smtp-password', CLOUD_MAIL_FROM: 'accounts@example.test'};

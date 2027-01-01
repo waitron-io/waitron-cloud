@@ -51,6 +51,8 @@ try {
   const goLiveFlag=process.env.CLOUD_PREPARATION_GO_LIVE??'false';
   if(!['true','false'].includes(goLiveFlag)||goLiveFlag==='true'&&!customerMenuCells)throw Error('preparation_go_live_invalid');
   const preparationGoLive=goLiveFlag==='true';
+  const boxMovesFlag=process.env.CLOUD_BOX_MOVES??'false';
+  if(!['true','false'].includes(boxMovesFlag)||boxMovesFlag==='true'&&!customerMenuCells)throw Error('box_moves_invalid');
   let tunnelProvision:TunnelProvisionOptions|undefined;
   if(customerMenuCells){
     if(process.env.NODE_ENV!=='production'||planMode!=='existing'||productionGuestMenuVenueId!==undefined||productionCellId!==undefined||
@@ -100,7 +102,7 @@ try {
     if (translation) await sweepTranslationJobs(pool);
     const addressLookup=addressLookupOptionsFromEnv(process.env);
     const exitRanges=await openExitStage(captures?stageRoot:undefined,process.env.CLOUD_EXIT_STAGE_LOCKED);
-    running = await startAccountServer({exitRanges,venueMailDnsSuffix:process.env.CLOUD_VENUE_MAIL_DNS_SUFFIX||undefined,operatorAccountId:process.env.CLOUD_OPERATOR_ACCOUNT_ID,localMetrics,planMode,allowances,billingAccount,billingMethods,addressLookup,staffCertificates,translation,productionGuestMenuVenueId,tunnelProvision,preparationGoLive,captures:captures?.options,pool, outbox, config, factor, portalAssets, leaseIssuer, leaseTrust, passwordScreening, host: process.env.CLOUD_HTTP_HOST ?? '127.0.0.1', port: Number(portText)});
+    running = await startAccountServer({exitRanges,venueMailDnsSuffix:process.env.CLOUD_VENUE_MAIL_DNS_SUFFIX||undefined,operatorAccountId:process.env.CLOUD_OPERATOR_ACCOUNT_ID,localMetrics,planMode,allowances,billingAccount,billingMethods,addressLookup,staffCertificates,translation,productionGuestMenuVenueId,tunnelProvision,preparationGoLive,plannedHandover:boxMovesFlag==='true',captures:captures?.options,pool, outbox, config, factor, portalAssets, leaseIssuer, leaseTrust, passwordScreening, host: process.env.CLOUD_HTTP_HOST ?? '127.0.0.1', port: Number(portText)});
     const address = running.server.address();
     if (!address || typeof address === 'string') throw new Error();
     console.log(JSON.stringify({status: 'listening', port: address.port}));
@@ -158,6 +160,8 @@ try {
     ?'CLOUD_CUSTOMER_MENU_CELLS requires one gateway UUID, in production with existing plans and without a pilot'
     :reason==='preparation_go_live_invalid'
     ?'CLOUD_PREPARATION_GO_LIVE must be true or false, and true requires CLOUD_CUSTOMER_MENU_CELLS'
+    :reason==='box_moves_invalid'
+    ?'CLOUD_BOX_MOVES must be true or false, and true requires CLOUD_CUSTOMER_MENU_CELLS'
     :reason==='production_tunnel_issuer_required'
     ?'Account server requires CLOUD_INSTALLATION_ISSUER_KEY for the production tunnel'
     :reason==='production_guest_menu_bind_failed'

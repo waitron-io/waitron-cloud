@@ -12,7 +12,7 @@ import {createSession,encryptFactorSecret,hashSecret} from '@waitron-cloud/ident
 import {recoveryCodeHash} from '../../registration/src/password-login.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { startAccountServer } from '../src/server.ts';
-import {migrationNames,createLeaseIssuer,transaction} from '@waitron-cloud/registration';
+import {migrationNames,createLeaseIssuer,encodeMachine,transaction} from '@waitron-cloud/registration';
 import {connectedVenue} from '../../translation/test/fixtures.ts';
 import {RemoteAccessStore} from '../../remote-access/src/placement.ts';
 import {guestMenuAuthority} from '@waitron-cloud/remote-access/guest-menu';
@@ -679,6 +679,8 @@ test('production tunnel CLI requires explicit pilot, cell and issuer',async t=>{
   [{...production,CLOUD_PREPARATION_GO_LIVE:'true'},/CLOUD_PREPARATION_GO_LIVE.*CLOUD_CUSTOMER_MENU_CELLS/],
   [{...production,...pilot,...cell,CLOUD_PREPARATION_GO_LIVE:'true'},/CLOUD_PREPARATION_GO_LIVE.*CLOUD_CUSTOMER_MENU_CELLS/],
   [{...production,...customer,CLOUD_PREPARATION_GO_LIVE:'yes'},/CLOUD_PREPARATION_GO_LIVE.*CLOUD_CUSTOMER_MENU_CELLS/],
+  [{...production,CLOUD_BOX_MOVES:'true'},/CLOUD_BOX_MOVES.*CLOUD_CUSTOMER_MENU_CELLS/],
+  [{...production,...customer,CLOUD_BOX_MOVES:'yes'},/CLOUD_BOX_MOVES.*CLOUD_CUSTOMER_MENU_CELLS/],
  ] as const){
   const running=cli(overrides);
   try{
@@ -826,6 +828,31 @@ test('the account CLI accepts a signed go-live start only when the setting is tr
     req.end(JSON.stringify({payload:bytes.toString('base64url'),signature:sign(null,bytes,keys.privateKey).toString('base64url')}));
    });
    assert.equal(response.status,status,`${setting}: ${response.body}`);
+  }finally{if(running.child.exitCode===null)await running.stop();}
+ }
+});
+
+test('the account CLI answers planned box moves only when the setting is true, and never emergency ones',{timeout:30000},async t=>{
+ const box=await guestMenuFixture(db,'production');
+ const {production}=await productionCli(t);
+ const settings={...production,CLOUD_CUSTOMER_MENU_CELLS:randomUUID(),
+  CLOUD_INSTALLATION_ISSUER_KEY:generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')};
+ const keys=generateKeyPairSync('ed25519'),body=JSON.stringify(['planned-handover-challenge',
+  keys.publicKey.export({type:'spki',format:'der'}).toString('base64url')]);
+ for(const [setting,status] of [[undefined,503],['false',503],['true',200]] as const){
+  const running=cli({...settings,CLOUD_BOX_MOVES:setting});
+  try{
+   const port=await running.ready();
+   const post=(path:string)=>new Promise<number>((resolve,reject)=>{
+    const payload=encodeMachine({origin:production.CLOUD_PORTAL_ORIGIN,action:'planned-handover',installationId:box.installationId,
+     operationId:randomUUID(),issuedAt:Date.now(),lease:'',body});
+    const req=request({host:'127.0.0.1',port,path:'/api/installations/'+path,method:'POST',
+     headers:{host:'example.invalid','content-type':'application/json'}},res=>{res.resume();res.on('error',reject);res.on('end',()=>resolve(res.statusCode!));});
+    req.on('error',reject);
+    req.end(JSON.stringify({payload:payload.toString('base64url'),signature:sign(null,payload,keys.privateKey).toString('base64url')}));
+   });
+   assert.equal(await post('planned-handover/challenge'),status,String(setting));
+   assert.equal(await post('emergency-handover'),404,String(setting));
   }finally{if(running.child.exitCode===null)await running.stop();}
  }
 });
