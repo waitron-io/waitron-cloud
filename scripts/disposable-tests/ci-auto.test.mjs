@@ -472,8 +472,15 @@ test('the installed recovery entry also polls automatic CI after reconciling its
  const config=directory+'/configuration.json';writeFileSync(config,JSON.stringify({version:2,mode:'manual-slots',slots:6,state,hostGeneration:'test',host:'fixture.invalid',recipe:'/opt/waitron-disposable-fixture',repository:directory,
  ci:{...policy,appEnv:directory+'/app.env',appKey:directory+'/app.pem'}}));
  let reads=0;const get=GithubApp.prototype.get;t.after(()=>{GithubApp.prototype.get=get;});
- GithubApp.prototype.get=async path=>{if(path.endsWith('DISPOSABLE_TESTS_HOSTED_ATTEMPTS'))return {value:'{}'};if(path.includes('/runs?'))return {total_count:0,workflow_runs:[]};assert.ok(path.endsWith('DISPOSABLE_TESTS_HEAD'));reads++;return {value:''};};
+ let polling;
+ GithubApp.prototype.get=async function(path){polling=this;if(path.endsWith('DISPOSABLE_TESTS_HOSTED_ATTEMPTS'))return {value:'{}'};if(path.includes('/runs?'))return {total_count:0,workflow_runs:[]};assert.ok(path.endsWith('DISPOSABLE_TESTS_HEAD'));reads++;return {value:''};};
  const result=await main([config,'--once']);assert.equal(result,0);assert.equal(reads,1);
+ const payload=JSON.stringify('x'.repeat(70000));
+ t.mock.method(globalThis,'fetch',async(url,{headers})=>headers['if-none-match']?
+  new Response(null,{status:304}):new Response(payload,{headers:{etag:'"job"'}}));
+ for(let i=0;i<92;i++)await polling.request('/jobs/'+i,{authorization:'fixture'});
+ await polling.request('/jobs/0',{authorization:'fixture'});
+ assert.equal(polling.notModified,1);
 });
 
 for(const obsolete of ['advanced','closed','unavailable'])test(`automatic recovery isolates an ${obsolete} PR without touching its new work`,async t=>{

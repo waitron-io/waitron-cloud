@@ -443,7 +443,9 @@ For each full hour of continuous controller counting with polling active, look f
 `github-response-cache` on stderr. The single App installation (`login: installation`)
 has one polling cache. Read `entries` and `bytes` as current sizes and `evictions`
 (limit removals) and `notModified` (304 replies) as counts since the previous report
-or process start. Short runs have only the minute request reports. See
+or process start. Judge cache pressure by evictions. A token refresh can clear the
+cache just before the report, so the two sizes can miss the busiest point.
+Short runs have only the minute request reports. See
 `node --test scripts/disposable-tests/github-app.test.mjs`. Writes leave the saved validators in place; every
 later GET still revalidates with GitHub. An in-flight 304 crossing a write’s completion
 or failure, or a 304 without its matching body, gets one unconditional GET; writes are never replayed. Response counts belong to their completion
