@@ -185,6 +185,18 @@ test('SumUp payment creates a frozen EUR checkout, processes the saved token and
  assert.deepEqual(f.requests[2]!.body,{payment_type:'card',token:'token_saved',customer_id:'cloud-test-customer'});
 });
 
+test('Start sends the customer charge back to Billing after bank confirmation',async t=>{
+ const f=await fixture(t,(path,value)=>path==='/v0.1/checkouts'||path===paymentPath?pendingCheckout:value);
+ const client=await f.make().prepare(savedPayment.method);
+ const checkout=await client.card(savedPayment);
+ await checkout.process(await checkout.create());
+ assert.deepEqual(f.requests.slice(1).map(r=>[r.method,r.path,r.body]),[
+  ['POST','/v0.1/checkouts',{checkout_reference:intent.id,amount:12.10,currency:'EUR',merchant_code:'MSYNTHETIC',
+   description:'Synthetic Cloud billing',customer_id:'cloud-test-customer',redirect_url:'http://localhost:3000/account/billing/bank-return'}],
+  ['PUT',paymentPath,{payment_type:'card',token:'token_saved',customer_id:'cloud-test-customer',credentials_on_file:{initiator:'customer'}}],
+ ]);
+});
+
 test('a SumUp credential for a live merchant cannot create or process a payment',async t=>{
  const f=await fixture(t,(path,value)=>path==='/v0.1/me'?{merchant_profile:{merchant_code:'MSYNTHETIC',extdev:false}}:value);
  await assert.rejects(async()=>paymentClient(f).open(savedPayment),/billing_methods.provider_mismatch/);
@@ -322,4 +334,24 @@ test('a different account cannot collect and a mismatched reply cannot confirm a
 test('a debit needing payer action is not evidence that the bank is processing it',async t=>{
  const f=await fixture(t,(path,value)=>path==='/v1/payment_intents'?{...processing,status:'requires_action'}:value);
  assert.equal(await f.make().debit(debit,'collect'),null);
+});
+
+test('an unsupported bank step stays pending without passing a form to the browser',async t=>{
+ const step={mechanism:['iframe','browser'],method:'POST',redirect_url:'http://localhost:3000/account/billing/bank-return',url:'https://eu-test.oppwa.com/check',payload:{creq:'example'}};
+ let next_step:unknown={...step,extra:'ignored'},id='checkout_payment',state='PENDING';
+ const f=await fixture(t,(path,value)=>path===paymentPath?{...pendingCheckout,id,next_step,status:state}:value);
+ const checkout=await (await f.make().prepare(savedPayment.method)).card(savedPayment);
+ assert.deepEqual(await checkout.read('checkout_payment'),step);
+ id='another_checkout';
+ await assert.rejects(checkout.process('checkout_payment'),/provider_mismatch/);
+ id='checkout_payment';
+ for(const bad of [{redirect_url:'https://other.test/account/billing/bank-return'},{mechanism:'redirect'},{method:'GET'},{url:'https://eu-test.oppwa.com.example.org/'},{payload:{creq:5}}]){
+  next_step={...step,...bad};
+  assert.equal(await checkout.process('checkout_payment'),'unavailable');
+  assert.equal(await checkout.read('checkout_payment'),'unavailable');
+ }
+ for(const final of ['PAID','FAILED','EXPIRED']){
+  state=final;
+  assert.equal(await checkout.read('checkout_payment'),final==='PAID'?'succeeded':'failed');
+ }
 });

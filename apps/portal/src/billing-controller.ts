@@ -41,7 +41,7 @@ export class BillingController{
  get offersPlan(){
   const v=this.venue;
   return !!(v?.connectedPrice&&v.paymentMethods&&v.taxProfile&&v.dueNowCents!==undefined&&
-   (v.lastTrialWeek&&!v.planChosen||v.level==='registered'&&v.endedTrialLastDay&&
+   (v.lastTrialWeek&&!v.stoppingOn&&(!v.planChosen||v.dueNowCents>0&&(!v.firstPayment||v.firstPayment.state==='failed')&&!v.paymentPending)||v.level==='registered'&&v.endedTrialLastDay&&
     v.firstPayment?.state!=='pending'&&(!v.planChosen||!v.paymentPending)));
  }
  planStep:'method'|'tax'|undefined;
@@ -53,14 +53,14 @@ export class BillingController{
  constructor(changed:()=>void,request:typeof accountRequest=accountRequest,redirect:(url:string)=>void=url=>location.assign(url)){this.#changed=changed;this.#request=request;this.#redirect=redirect;}
  account(id:string|undefined,leavingPage=false){if(id!==this.#account){
   if(this.#account&&!leavingPage)try{sessionStorage.removeItem('billing-debit');}catch{ /* Storage is optional. */ }
-  this.#endRead();this.#account=id;this.#generation++;this.#taxDrafts.clear();this.planStep=undefined;this.planSaved=false;this.venues=[];this.selected=undefined;this.loaded=false;this.loadAttempted=false;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}}
- select(id:string){if(id!==this.selected&&this.venues.some(venue=>venue.venueId===id)){this.selected=id;this.planStep=undefined;this.planSaved=false;this.#generation++;this.pending=false;if(!this.readFailure)this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();this.#changed();if(!this.readFailure)void this.#checkPending(false);}}
+  this.#endRead();this.#account=id;this.#generation++;this.bankPayment=undefined;this.#taxDrafts.clear();this.planStep=undefined;this.planSaved=false;this.venues=[];this.selected=undefined;this.loaded=false;this.loadAttempted=false;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}}
+ select(id:string){if(id!==this.selected&&this.venues.some(venue=>venue.venueId===id)){this.selected=id;this.planStep=undefined;this.planSaved=false;this.#generation++;this.bankPayment=undefined;this.pending=false;if(!this.readFailure)this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();this.#changed();if(!this.readFailure)void this.#checkPending(false);}}
  get venue(){return this.venues.find(venue=>venue.venueId===this.selected);}
  hideRemovedVenues(removed:ReadonlySet<string>){
   const venues=this.venues.filter(venue=>!removed.has(venue.venueId));
   if(venues.length!==this.venues.length)this.#apply({venues});
  }
- fence(){this.#endRead();this.loadAttempted=false;this.#generation++;this.#taxDrafts.clear();this.planStep=undefined;this.planSaved=false;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}
+ fence(){this.#endRead();this.loadAttempted=false;this.#generation++;this.bankPayment=undefined;this.#taxDrafts.clear();this.planStep=undefined;this.planSaved=false;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.#clearMethod();}
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
  async #checkPending(watched:boolean){
   if(this.onBilling()&&this.venue?.connectedPrice&&this.venue.paymentMethods?.setup?.state==='pending')await this.verifyMethod(true,watched);
@@ -69,6 +69,11 @@ export class BillingController{
   try{
    const note=JSON.parse(sessionStorage.getItem('billing-debit')??'null');
    sessionStorage.removeItem('billing-debit');
+   if(note?.account===this.#account&&note.kind==='card'&&this.venues.some(v=>v.venueId===note.venue)){
+    this.selected=note.venue;
+    if(this.venue?.firstPayment?.state==='succeeded')this.planSaved='payment';
+    return false;
+   }
    if(note?.account===this.#account&&note.kind==='direct_debit'&&this.venues.some(v=>v.venueId===note.venue)){
     this.selected=note.venue;
     const venue=this.venue;
@@ -86,6 +91,7 @@ export class BillingController{
   return false;
  }
  async load(check=true){
+  const previous=this.venue;
   const watched=this.pendingDebit||!!this.methodCheckout;
   if(!this.#account||this.busy||this.waiting)return;
   const generation=this.#generation;this.planSaved=false;this.#clearMethod();this.pending=true;this.loadAttempted=true;this.error=undefined;this.#changed();
@@ -95,6 +101,8 @@ export class BillingController{
   this.pending=false;
   if(result.ok){
    this.#apply(result.value);
+   if(previous?.firstPayment?.state==='pending'&&!previous.debitSentOn&&this.venue?.venueId===previous.venueId&&this.venue.firstPayment?.state==='succeeded')
+    this.planSaved='payment';
    if(check&&this.onBilling())await this.#checkPending(this.#returned()||watched);
   }
   else{
@@ -108,6 +116,17 @@ export class BillingController{
  async start(){
   if(!this.#account||!this.venue?.canStartTrial||this.busy||this.waiting)return;
   await this.#changePlan(this.venue.venueId,'trial');
+ }
+ bankPayment:BillingVenue['firstPayment'];
+ rememberCardReturn(){
+  try{sessionStorage.setItem('billing-debit',JSON.stringify({account:this.#account,venue:this.selected,kind:'card'}));}catch{ /* Storage is optional. */ }
+ }
+ openBank(){
+  this.bankPayment=this.venue?.firstPayment;this.#changed();
+ }
+ closeBank(){
+  this.bankPayment=undefined;this.#changed();
+  return this.load();
  }
  async startPlan(){
   const venue=this.venue,generation=this.#generation;
@@ -145,6 +164,7 @@ export class BillingController{
    if(!this.readFailure&&!this.error&&this.selected===venueId&&unchanged)this.error=action==='trial'&&result.code==='conflict'?'billingChanged':'billingUncertain';
   }else this.#failure(result);
   if(action==='plan'&&this.selected===venueId&&this.venue?.planChosen&&!this.offersPlan&&!this.readFailure){
+   if(this.venue.firstPayment?.bankStep)this.bankPayment=this.venue.firstPayment;
    this.planSaved=dueNowCents?'payment':'saved';this.taxSaved=false;this.planStep=undefined;
   }
   if(action==='plan'&&(result.ok||this.error==='billingUncertain')&&this.selected===venueId&&!this.planSaved)

@@ -1,3 +1,4 @@
+import {validBankStep,type BankStep} from '../../../packages/account-http/src/billing-bank-step.ts';
 import {validRecoveryDate} from './recovery-types.ts';
 export interface TaxProfile{legalName:string|null;address:string|null;taxNumber:string|null}
 export type BillingLevel='registered'|'connected'|'hosted';
@@ -20,7 +21,8 @@ export interface BillingVenue{
  sharedLastDay?:string;
  paymentPending?:true;
  dueNowCents?:number;
- firstPayment?:{grossCents:number;state:'pending'|'failed'|'succeeded'|'refunded'};
+ quotedLastDay?:string;
+ firstPayment?:{grossCents:number;bankStep?:BankStep;state:'pending'|'failed'|'succeeded'|'refunded'};
  lastPaidDay?:string;
  paymentMethods?:{lastFour?:string;selected:'card'|'direct_debit'|null;setup:{kind:'card'|'direct_debit';state:'pending'|'failed'|'verified'}|null};
 }
@@ -64,11 +66,15 @@ export function validBillingView(value:unknown):value is BillingView{
  if(!object(value)||!exact(value,['venues'])||!Array.isArray(value.venues))return false;
  const seen=new Set<string>();
  return value.venues.every(venue=>{
-  if(!object(venue)||!exact(venue,['venueId','level','trial','canStartTrial',...['venueName','dueNowCents','paymentPending','planChosen','planEnded','debitSentOn','debitLastDay','stoppingOn','planChangeUnavailable','stoppedLastDay','sharedLastDay','firstPayment','lastPaidDay','paymentMethods','taxProfile','connectedPrice','backupEnd','endedTrialLastDay','lastTrialWeek'].filter(key=>Object.hasOwn(venue,key))])||Object.hasOwn(venue,'taxProfile')&&!validTaxProfile(venue.taxProfile)||Object.hasOwn(venue,'paymentMethods')&&!validMethods(venue.paymentMethods)||typeof venue.venueId!=='string'||!venueId(venue.venueId)||seen.has(venue.venueId)||!['registered','connected','hosted'].includes(String(venue.level))||typeof venue.canStartTrial!=='boolean')return false;
+  if(!object(venue)||!exact(venue,['venueId','level','trial','canStartTrial',...['venueName','quotedLastDay','dueNowCents','paymentPending','planChosen','planEnded','debitSentOn','debitLastDay','stoppingOn','planChangeUnavailable','stoppedLastDay','sharedLastDay','firstPayment','lastPaidDay','paymentMethods','taxProfile','connectedPrice','backupEnd','endedTrialLastDay','lastTrialWeek'].filter(key=>Object.hasOwn(venue,key))])||Object.hasOwn(venue,'taxProfile')&&!validTaxProfile(venue.taxProfile)||Object.hasOwn(venue,'paymentMethods')&&!validMethods(venue.paymentMethods)||typeof venue.venueId!=='string'||!venueId(venue.venueId)||seen.has(venue.venueId)||!['registered','connected','hosted'].includes(String(venue.level))||typeof venue.canStartTrial!=='boolean')return false;
+  if(Object.hasOwn(venue,'quotedLastDay')&&!date(venue.quotedLastDay))return false;
   if(Object.hasOwn(venue,'lastPaidDay')&&!date(venue.lastPaidDay))return false;
   if(Object.hasOwn(venue,'firstPayment')){
    const p=venue.firstPayment;
-   if(!object(p)||!exact(p,['grossCents','state'])||typeof p.grossCents!=='number'||!Number.isSafeInteger(p.grossCents)
+   if(!object(p))return false;
+   const bank=Object.hasOwn(p,'bankStep');
+   if(bank&&(p.state!=='pending'||Object.hasOwn(venue,'debitSentOn')||p.bankStep!=='unavailable'&&!validBankStep(p.bankStep)))return false;
+   if(!exact(p,bank?['grossCents','state','bankStep']:['grossCents','state'])||typeof p.grossCents!=='number'||!Number.isSafeInteger(p.grossCents)
     ||p.grossCents<=0||typeof p.state!=='string'||!['pending','failed','succeeded','refunded'].includes(p.state))return false;
   }
   if(Object.hasOwn(venue,'dueNowCents')&&(typeof venue.dueNowCents!=='number'||!Number.isSafeInteger(venue.dueNowCents)||venue.dueNowCents<0))return false;

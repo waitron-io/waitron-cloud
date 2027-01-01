@@ -1069,8 +1069,8 @@ Remove this temporary hint with the synthetic-account allowlist rather than
 extending it to advertise other features.
 
 Sign in as a verified owner and open **Billing**. Choose your
-venue, then **Start free trial**. The screen shows the current plan and last trial
-day; that day is the day before the stored exclusive `endsOn` date. You need no
+venue, then **Start free trial**. The screen shows the current plan and **Trial ends**.
+That date is the day before the stored exclusive `endsOn` date. You need no
 card. A venue that has already trialled or paid for Connected cannot start another
 trial, and production venues cannot start one here.
 
@@ -1195,11 +1195,11 @@ returns 409. Show the updated amount and wait for another press.
 Enable test methods, publish a price, verify a method and save tax details first.
 Use a business with test venues only. Saving the method alone chooses no plan.
 Read `planChosen` on each test venue in the reply or through `billing/read`.
-During the trial, Start saves only that venue’s choice. It creates no bill or payment
-schedule. During that trial, POST `{venueId}` to `/api/account/billing/stop` to clear
-that choice. The trial continues. Use Start to choose the plan again (see “Start saves
-only the chosen trial venue” in `test/billing-start.test.ts`).
-After the trial, Start can collect a first test payment by card or direct debit.
+During a trial, Start requests the first test payment now. The paid month begins
+on `trial.endsOn`, the first day after the free days. Cancel paid plan keeps the paid month,
+and Keep paid plan undoes the cancellation without a second payment. After the trial, Start uses
+today as the first paid day. See “Start bills only the chosen venue” and “the
+trial quote” in `test/billing-start.test.ts`.
 While the payment is pending, pressing Start again keeps the same attempt.
 Use `billing/read` to check either payment. A card starts service on confirmation.
 Cloud looks up a missing card reply by checkout reference. For a missing debit reply, it
@@ -1207,6 +1207,15 @@ looks up the attempt among the customer's latest 100 payments. If it finds no
 match, the attempt stays pending. Read the amount in cents from
 `firstPayment.grossCents` and the result from `firstPayment.state`.
 A pending attempt can still be waiting for the provider's first reply.
+For a pending card, Start and Refresh can return `firstPayment.bankStep`.
+The local “Start and Refresh offer the same bank form” test in
+`test/billing-start.test.ts` uses a simulated bank. Refresh reads the checkout
+again and drops the form when payment succeeds. An unsupported form gives
+`bankStep: "unavailable"` while the payment stays pending. The portal uses the
+embedded form when offered and otherwise opens a browser-only form in the same
+tab. Only the test return page at `/account/billing/bank-return` allows the
+portal to frame it. The [browser checks](../../apps/portal/test/billing-steps-browser.test.ts)
+exercise both returns offline.
 For a pending direct debit with a provider reference, `debitSentOn` gives
 the UTC date of the original attempt, even if Refresh found the payment later.
 It adds no paid days (see “Refresh resolves a missing debit reply” in
@@ -1215,26 +1224,29 @@ Refresh shares an 11-second limit across provider calls. If it runs out, the
 reply keeps the original pending view. A definite invalid request refusal
 before payment creation has no payment reference and you can retry it.
 If the venue has no recorded exit, service starts when the bank begins processing
-the first debit. A refusal ends service. For a failed first payment, `planEnded: true`
+the first debit. A refusal during the trial keeps your free days and clears the
+plan choice (“refusal preserves trial” in `test/billing-start.test.ts`).
+After the trial a refusal ends service. For a failed first payment, `planEnded: true`
 means that attempt had already started service before the refusal
 (`test/billing-start.test.ts`, “only a debit refused after service started”).
 During an active first billing period, the owner can POST `{venueId}` to
 `/api/account/billing/stop` and undo it with `/api/account/billing/keep`.
-Read `stoppingOn` for the last included day of a scheduled stop. Once the stop
+Read `stoppingOn` for the last included day of a scheduled cancellation. Once the cancellation
 has taken effect, `stoppedLastDay` gives that day even if processing ran late
 (“a scheduled stop” in `test/billing-start.test.ts`, which calls the renewal
 operation directly). While the bank
 processes the first debit, `debitLastDay` is the last day the payment would cover
-if successful. A refusal still ends service. Neither action collects payment
+if successful. Neither action collects payment
 (“Stop and Keep while the first debit is sent” in `test/billing-start.test.ts`).
 If a second venue joins the business’s paid month for free, use `sharedLastDay`
-for the last day in the Stop question. The second venue has no paid day of its own.
-For Stop and Keep, that month still counts if the paying venue leaves. Stop and Keep
+for the last day in the cancellation question. The second venue has no paid day of its own.
+For Cancel and Keep, that month still counts if the paying venue leaves. Cancel and Keep
 leave the paying venue unchanged (“a saved choice can start for zero” in the same file).
 After service ends for a first payment refusal, restarting requires confirmation.
-`lastPaidDay` gives the last included day of the current Connected payment period.
-When `planChangeUnavailable` is true, omit Stop and Keep.
-If another venue is still on the plan and has paid for today, Start connects
+Before you pay during the trial, `quotedLastDay` gives the last day the quoted amount would cover.
+`lastPaidDay` gives the last included day of the Connected month, including one paid for during a trial.
+When `planChangeUnavailable` is true, omit Cancel paid plan and Keep paid plan.
+If another venue is still on the plan and has paid for your first paid day, Start connects
 your venue for the rest of that period at no extra charge. While the other payment
 is pending, Start saves your choice. Confirmation connects your venue.
 When another venue’s pending payment brings the amount due to zero,
@@ -1281,11 +1293,15 @@ See the [provider
 receipt](../../docs/billing-provider-test.md) for the separate sandbox runs. Live
 qualification remains open.
 
-With test methods enabled, every portal document and asset, including error replies,
-uses the same policy with exact sandbox hosts. Script loading is restricted to
+With test methods enabled, portal documents, assets and errors allow the same
+test hosts except for the backup worker, bank return and its script. Script loading is restricted to
 `gateway.sumup.com`; frames can also use `api.sumup.com`, `eu-test.oppwa.com`,
 `test.oppwa.com` and `test.ppipe.net`. Connections can reach `api.sumup.com`,
 `gateway.sumup.com` and `js.sumup.com`; images can use `static.sumup.com`. The sandbox run in the receipt observed these hosts through card confirmation.
-Forms still submit only to Cloud. When test methods are off, these exceptions are
-absent. Changing account, venue or page removes the card widget and discards its
+The test policy allows forms to submit to Cloud and `https://eu-test.oppwa.com`.
+With test methods off, forms can submit only to Cloud. See
+[`billing-method-csp.test.ts`](test/billing-method-csp.test.ts) for the headers.
+The [browser test](../../apps/portal/test/billing-steps-browser.test.ts) intercepts
+the test bank form locally. Closing it reads the payment status. You can reopen
+it with **Confirm payment** if the bank still offers the check. Changing account, venue or page removes the card widget and discards its
 late replies.

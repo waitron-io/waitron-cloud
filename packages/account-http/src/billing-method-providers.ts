@@ -1,3 +1,4 @@
+import {validBankStep,type BankStep} from './billing-bank-step.ts';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import type {ProviderMethod} from '@waitron-cloud/registration';
 import {parseTestBillingProviderAccount} from './config.ts';
@@ -137,7 +138,7 @@ export function createTestBillingMethodClient(options:{stripeKey:string;sumupKey
   return value;
  }
  function collection(checkedAccount?:string){return {
-  card:sumupPaymentClient(options.sumupKey,fetcher,checkedAccount).open,
+  card:sumupPaymentClient(options.sumupKey,fetcher,checkedAccount,returnUrl+'/bank-return').open,
   async debit({method,attemptId,grossCents,currency}:SandboxPayment&{method:Pick<ProviderMethod,'mandateId'>},
    action:'collect'|'find'|'read',id?:string):Promise<{id:string;state:'pending'|'failed'|'succeeded'}|null>{
    check(method.provider==='stripe'&&method.kind==='direct_debit'&&currency==='EUR'&&Number.isSafeInteger(grossCents)&&grossCents>0);
@@ -231,7 +232,12 @@ type SandboxPayment={
 export function createSumupSandboxPaymentClient({sumupKey,fetcher=fetch}:{sumupKey:string;fetcher?:typeof fetch}){
  return sumupPaymentClient(sumupKey,fetcher);
 }
-function sumupPaymentClient(sumupKey:string,fetcher:typeof fetch,checkedAccount?:string){
+function bankForm(value:unknown,expectedReturn:string):BankStep{
+ if(!validBankStep(value)||value.redirect_url!==expectedReturn)return 'unavailable';
+ const {mechanism,method,url,payload,redirect_url}=value;
+ return {mechanism,method,url,payload,redirect_url};
+}
+function sumupPaymentClient(sumupKey:string,fetcher:typeof fetch,checkedAccount?:string,customerReturnUrl?:string){
  if(!sumupKeyValid(sumupKey))throw new Error('billing_methods.invalid_config');
  const request=(path:string,body?:Record<string,unknown>,method?:'PUT')=>
   providerRequest(fetcher,'sumup',sumupKey,path,body,undefined,method);
@@ -258,12 +264,17 @@ function sumupPaymentClient(sumupKey:string,fetcher:typeof fetch,checkedAccount?
    return {
     async create(){
      const checkout=match(await request('/checkouts',{checkout_reference:attemptId,amount,currency,merchant_code:merchantCode,
-      description:'Synthetic Cloud billing',customer_id:customerId}));
+      description:'Synthetic Cloud billing',customer_id:customerId,redirect_url:customerReturnUrl}));
      check(checkout.status==='PENDING');
      return checkoutId(checkout.id);
     },
     async process(id:string){
-     const result=object(await request('/checkouts/'+checkoutId(id),{payment_type:'card',token,customer_id:customerId},'PUT'));
+     const result=object(await request('/checkouts/'+checkoutId(id),{payment_type:'card',token,customer_id:customerId,
+      credentials_on_file:customerReturnUrl?{initiator:'customer'}:undefined},'PUT'));
+     if(customerReturnUrl&&result.next_step!=null){
+      if(Object.hasOwn(result,'id')||Object.hasOwn(result,'checkout_reference'))match(result,id);
+      return bankForm(result.next_step,customerReturnUrl);
+     }
      return result.next_step!=null;
     },
     async find(){
@@ -272,8 +283,12 @@ function sumupPaymentClient(sumupKey:string,fetcher:typeof fetch,checkedAccount?
      const matches=list.map(object).filter(checkout=>checkout.checkout_reference===attemptId);
      return matches.length===1?checkoutId(match(matches[0]).id):null;
     },
-    async read(id:string):Promise<'pending'|'succeeded'|'failed'>{
+    async read(id:string):Promise<'pending'|'succeeded'|'failed'|BankStep>{
      const checkout=match(await request('/checkouts/'+checkoutId(id)),id);
+     if(customerReturnUrl&&checkout.status==='PAID')return 'succeeded';
+     if(customerReturnUrl&&(checkout.status==='FAILED'||checkout.status==='EXPIRED'))return 'failed';
+     if(customerReturnUrl&&checkout.next_step!=null)
+      return bankForm(checkout.next_step,customerReturnUrl);
      if(checkout.next_step!=null||checkout.status==='PENDING')return 'pending';
      if(checkout.status==='PAID')return 'succeeded';
      check(checkout.status==='FAILED'||checkout.status==='EXPIRED');

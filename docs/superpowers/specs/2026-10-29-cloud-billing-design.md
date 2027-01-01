@@ -141,6 +141,12 @@ measurement does not charge anyone; it feeds §11 and §4.
 
 ## 4. Trials
 
+> **31 December 2026 · [D849](../plans/2026-12-31-d849-start-payment.md).**
+> In the [local Start tests](../../../packages/account-http/test/billing-start.test.ts),
+> you pay at Start for the month after the trial. Stop keeps the free days and
+> the month you paid for. A refused payment leaves the trial intact.
+> A pending or successful first payment rules out the unused-trial extension. A failed payment leaves it available (watcher, 31 December 2026).
+
 > **30 December 2026 · [D825 B](../plans/2026-12-30-d825-billing.md).**
 > For the local test, saving a payment method leaves every venue’s choice alone.
 > You choose Start for each venue separately. During a trial this saves your choice

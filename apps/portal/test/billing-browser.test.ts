@@ -106,7 +106,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   assert.equal(await services.count(),1);
   assert.equal(await section.getByText(locale==='en'?'You pay nothing unless you move to the paid plan.':'No pagas nada si no pasas al plan de pago.',{exact:true}).count(),1);
   assert.equal(await section.getByText(locale==='en'?'Connected, free trial':'Connected, periodo gratuito',{exact:true}).count(),1);
-  assert.deepEqual(await section.locator('dt').allTextContents(),locale==='en'?['Last trial day','After the trial']:['Último día gratuito','Después']);
+  assert.deepEqual(await section.locator('dt').allTextContents(),locale==='en'?['Trial ends','After the trial']:['La prueba termina','Después']);
   assert.deepEqual(await section.locator('dd').allTextContents(),[locale==='en'?'6 Dec 2026':'6 dic 2026',await price.textContent()]);
   assert.equal(await section.locator('time').getAttribute('datetime'),'2026-12-06');
   assert.equal(await section.locator('time').textContent(),locale==='en'?'6 Dec 2026':'6 dic 2026');

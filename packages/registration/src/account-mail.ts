@@ -153,13 +153,13 @@ export function accountMail(origin: URL, kind: AccountMailKind, message: Account
     link.hash = new URLSearchParams({lang: locale}).toString();
     if (locale === 'es') return {subject: 'Tu prueba Connected termina pronto', text: [
       venue,
-      `Último día de la prueba: ${date} (UTC).`,
+      `La prueba termina: ${date} (UTC).`,
       'Test Cloud no realiza cobros. Guardar un método de pago no cambia el fin de la prueba ni la fecha programada de fin de las copias de seguridad.',
       `Abre Facturación: ${link.href}`,
     ].join('\n')};
     return {subject: 'Your Connected trial ends soon', text: [
       venue,
-      `Last trial day: ${date} (UTC).`,
+      `Trial ends: ${date} (UTC).`,
       'Test Cloud collects no payment. Saving a payment method changes neither the trial end nor any scheduled backup cutoff.',
       `Open Billing: ${link.href}`,
     ].join('\n')};

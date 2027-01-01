@@ -1,3 +1,4 @@
+import type {BankStep} from './billing-bank-step.ts';
 import {CreationRefused} from './billing-method-providers.ts';
 import {randomUUID} from 'node:crypto';
 import type {Pool,PoolClient} from 'pg';
@@ -66,7 +67,8 @@ export async function chargeSumupSandbox({pool,client,scope,chargeId,requestKey}
 type Checkout=Awaited<ReturnType<ReturnType<typeof createSumupSandboxPaymentClient>['open']>>;
 async function runCheckout(store:BillingStore,scope:BillingScope,attempt:PaymentView,checkout:Checkout,reserved:boolean,
  existing:()=>Promise<PaymentView|undefined>,
- observe:(payment:PaymentView,id:string,state:'pending'|'succeeded'|'failed')=>Promise<PaymentView>){
+ observe:(payment:PaymentView,id:string,state:'pending'|'succeeded'|'failed')=>Promise<PaymentView>,
+ offer?:(step:BankStep)=>void){
  let id=attempt.providerPaymentId;
  if(reserved){
   const created=await providerReply(()=>checkout.create());
@@ -83,7 +85,11 @@ async function runCheckout(store:BillingStore,scope:BillingScope,attempt:Payment
    }
    if(bound&&(await store.business(scope)).paymentMethod?.id===attempt.method.id){
     // Only the caller with both committed receipts may issue the processing request.
-    if(await providerReply(()=>checkout.process(created)))return attempt;
+    const step=await providerReply(()=>checkout.process(created));
+    if(step){
+     if(step!==true)offer?.(step);
+     return attempt;
+    }
    }
   }
  }
@@ -93,6 +99,7 @@ async function runCheckout(store:BillingStore,scope:BillingScope,attempt:Payment
  const checkoutId=id;
  const state=await providerReply(()=>checkout.read(checkoutId));
  if(!state||state==='pending')return attempt;
+ if(typeof state==='object'||state==='unavailable'){offer?.(state);return attempt;}
  try{return await observe(attempt,id,state);}catch(error){
   if(!(error instanceof BillingError)||error.code!=='billing_state_conflict')throw error;
   const latest=await existing();
@@ -106,11 +113,12 @@ export type FirstBill={scope:BillingScope;venueId:string;chargeId:string;attempt
 export async function otherPayment(client:PoolClient,scope:BillingScope,venueId:string,today:string){
  const {rows}=await client.query<{state:'pending'|'succeeded';until:string|null}>(`SELECT a.state,p.until_date::text AS until FROM billing_payment_attempts a
   JOIN billing_charge_lines l USING(organisation_id,legal_business_id,charge_id)
+  JOIN billing_charges c ON (c.organisation_id,c.legal_business_id,c.id)=(a.organisation_id,a.legal_business_id,a.charge_id)
   JOIN billing_venues b ON (b.organisation_id,b.legal_business_id,b.venue_id)=(l.organisation_id,l.legal_business_id,l.venue_id)
   LEFT JOIN billing_paid_periods p ON a.state='succeeded' AND p.organisation_id=a.organisation_id AND p.legal_business_id=a.legal_business_id
    AND p.venue_id=l.venue_id AND p.charge_id=a.charge_id AND p.level='connected' AND p.from_date<=$4 AND p.until_date>$4
   WHERE a.organisation_id=$1 AND a.legal_business_id=$2 AND l.venue_id<>$3 AND l.kind='connected_month'
-   AND (a.state='pending' OR a.state='succeeded' AND b.level IN ('connected','hosted')
+   AND (a.state='pending' AND c.renewal_date<=$4 AND c.connected_until>$4 OR a.state='succeeded' AND b.level IN ('connected','hosted')
     AND NOT EXISTS(SELECT 1 FROM installations WHERE venue_id=b.venue_id AND superseded_by IS NULL AND portal_removed_at IS NOT NULL)
     AND NOT EXISTS(SELECT 1 FROM data_lifecycles WHERE venue_id=b.venue_id AND state<>'active')
     AND p.until_date IS NOT NULL)
@@ -120,7 +128,7 @@ export async function otherPayment(client:PoolClient,scope:BillingScope,venueId:
 }
 
 export async function collectFirstPayment(pool:Pool,methods:import('./billing-methods.ts').BillingMethodsOptions,
- bill:FirstBill,collect:boolean){
+ bill:FirstBill,collect:boolean,steps:Map<string,BankStep>){
  const {scope,venueId,chargeId,attemptId}=bill,store=new BillingStore(pool);
  const existing=async()=>(await store.payments(scope,chargeId)).find(p=>p.attemptId===attemptId);
  const attempt=await existing();
@@ -130,7 +138,7 @@ export async function collectFirstPayment(pool:Pool,methods:import('./billing-me
  if(attempt.method.provider==='sumup'){
   if(attempt.method.providerAccountId!==methods.sumupAccount||!methods.client.card)return;
   const checkout=await providerReply(()=>methods.client.card!(input));
-  if(checkout)await runCheckout(store,scope,attempt,checkout,collect,existing,observe).catch(refused);
+  if(checkout)await runCheckout(store,scope,attempt,checkout,collect,existing,observe,step=>steps.set(attemptId,step)).catch(refused);
   return;
  }
  if(attempt.method.providerAccountId!==methods.stripeAccount||!methods.client.debit)return;
@@ -154,6 +162,18 @@ export async function collectFirstPayment(pool:Pool,methods:import('./billing-me
     state,expectedRevision:payment.revision});
    if(state==='pending'&&payment.method.kind==='card')return receipt.value as PaymentView;
    const venue=await readBillingVenue({client,scope},venueId);
+   if(state==='failed'){
+    await client.query('UPDATE billing_venues SET plan_chosen=false WHERE venue_id=$1 AND organisation_id=$2 AND legal_business_id=$3',[venueId,scope.organisationId,scope.legalBusinessId]);
+    const trial=await client.query(`SELECT 1 FROM billing_trials WHERE venue_id=$1 AND organisation_id=$2 AND legal_business_id=$3
+     AND level='connected' AND state='active' AND (clock_timestamp() AT TIME ZONE 'UTC')::date BETWEEN started_on AND ends_on-1`,
+     [venueId,scope.organisationId,scope.legalBusinessId]);
+    if(trial.rowCount){
+     if(venue.level==='connected'&&venue.connectedFrom===charge.renewalDate)
+      await store.executeOn(client,scope,event(),{type:'set_venue',venueId,expectedRevision:venue.revision,
+       value:{level:'registered',connectedFrom:null,lapsedOn:null,scheduledLevel:null,scheduledOn:null}});
+     return receipt.value as PaymentView;
+    }
+   }
    if(venue.level==='registered'&&!venue.lapsedOn){
     const active=await client.query(`SELECT 1 FROM venues v WHERE v.id=$1 AND v.environment='test'
      AND NOT EXISTS(SELECT 1 FROM data_lifecycles WHERE venue_id=$1 AND state<>'active')
@@ -163,20 +183,17 @@ export async function collectFirstPayment(pool:Pool,methods:import('./billing-me
      value:{level:'connected',connectedFrom:charge.renewalDate,lapsedOn:null,scheduledLevel:null,scheduledOn:null}});
    }
    if(state==='succeeded'){
-    const waiting=await client.query(`SELECT b.venue_id,(clock_timestamp() AT TIME ZONE 'UTC')::date::text AS today
-     FROM billing_venues b
+    const waiting=await client.query(`SELECT b.venue_id,greatest(t.ends_on,(clock_timestamp() AT TIME ZONE 'UTC')::date)::text AS starts_on
+     FROM billing_venues b LEFT JOIN billing_trials t
+      ON (t.organisation_id,t.legal_business_id,t.venue_id)=(b.organisation_id,b.legal_business_id,b.venue_id)
+       AND t.level='connected' AND t.state<>'converted'
      WHERE b.organisation_id=$1 AND b.legal_business_id=$2 AND b.venue_id<>$3 AND b.plan_chosen
-      AND b.level='registered' AND (EXISTS(
-       SELECT 1 FROM billing_trials t WHERE t.venue_id=b.venue_id AND t.level='connected' AND t.state<>'converted'
-        AND t.ends_on<=(clock_timestamp() AT TIME ZONE 'UTC')::date)
+      AND b.level='registered' AND (t.venue_id IS NOT NULL
        OR EXISTS(SELECT 1 FROM billing_paid_periods p WHERE p.venue_id=b.venue_id AND p.level='connected'))`,[scope.organisationId,scope.legalBusinessId,venueId]);
-    for(const row of waiting.rows)if((await otherPayment(client,scope,row.venue_id,row.today))?.state==='succeeded')
-     await store.checkRestartOn(client,scope,row.venue_id,row.today,'sibling');
+    for(const row of waiting.rows)if((await otherPayment(client,scope,row.venue_id,row.starts_on))?.state==='succeeded')
+     await store.checkRestartOn(client,scope,row.venue_id,row.starts_on,'sibling');
    }
-   if(state==='failed'){
-    await client.query('UPDATE billing_venues SET plan_chosen=false WHERE venue_id=$1 AND organisation_id=$2 AND legal_business_id=$3',[venueId,scope.organisationId,scope.legalBusinessId]);
-    await store.applyRenewalOn(client,scope,venueId,charge.renewalDate,0);
-   }
+   if(state==='failed')await store.applyRenewalOn(client,scope,venueId,charge.renewalDate,0);
    return receipt.value as PaymentView;
   });
  }

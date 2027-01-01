@@ -13,6 +13,11 @@ const eligibleTrials = `FROM billing_trials t
   JOIN cloud_credentials c ON c.account_id=a.id
   WHERE v.environment='test' AND t.level='connected' AND t.state='active'
     AND a.disabled_at IS NULL AND c.email_verified_at IS NOT NULL AND ${organisationScopeSql('m.account_id','v.organisation_id')}
+    AND NOT EXISTS(SELECT 1 FROM billing_paid_periods p
+      JOIN billing_payment_attempts paid ON (paid.organisation_id,paid.legal_business_id,paid.id,paid.charge_id)
+        =(p.organisation_id,p.legal_business_id,p.attempt_id,p.charge_id)
+      WHERE (p.organisation_id,p.legal_business_id,p.venue_id,p.level)=(t.organisation_id,t.legal_business_id,t.venue_id,t.level)
+        AND p.from_date<=t.ends_on AND p.until_date>t.ends_on AND paid.state='succeeded')
     AND NOT EXISTS(SELECT 1 FROM installations i WHERE i.venue_id=v.id AND i.superseded_by IS NULL AND i.portal_removed_at IS NOT NULL)`;
 
 export async function queueBillingTrialReminders(pool: Pool, outbox: EmailOutbox): Promise<number> {
