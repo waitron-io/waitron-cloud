@@ -7,8 +7,9 @@ must save every page before releasing the job. The
 [wire contract](../../docs/waitron-integration-contract.md#translate-all-version-1)
 defines signatures, request limits, cursor paging and refusals.
 
-Before you send a version 2 job on the test box, check that the portal shows the
-consent wording that covers descriptions.
+Before you send a version 2 job on the test box, check **More** → **Menu translation**
+in the owner's portal. If you see **Allow menu translation**, choose it and check
+that the page says **Menu translation is allowed.** An earlier consent version no longer counts.
 Version 1 requests missing names. Version 2 also accepts descriptions and a list of
 saved languages to suggest again. The worker keeps name families together. It sends
 descriptions separately with their names for context. It starts another batch past
@@ -59,8 +60,8 @@ open; normal workers and deployments still refuse real AI calls.
 4. The trial runs `node src/server-cli.ts` in `/app`, rather than the normal test
    deployment. Read that private launcher's flag handling, set
    `process.env.CLOUD_TRANSLATION='1'` before it reads the flag, preserve its
-   tunnel option and restart only `d582-account`. Use the existing Cloud owner's
-   consent and Waitron's signed Translate all caller to submit the synthetic menu.
+   tunnel option and restart only `d582-account`. Once you have checked the owner's
+   consent as above, use Waitron's signed Translate all caller to submit the synthetic menu.
 5. Run one pass with the paired installation and venue IDs:
 
    ```sh

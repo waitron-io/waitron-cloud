@@ -83,6 +83,8 @@ AWS and EU SES selection, the actual OpenAI adapter, and candidate Anthropic and
 
 **Draft subprocessor entry.** Google Maps Platform provides Places Autocomplete and Address Validation for address lookup in Spain. Confirm the contracting and processing entities, access locations, onward processors, transfers, provider retention and applicable terms under `ev-google-maps-address-v1` before any production use.
 
+**Draft menu translation privacy notice for legal review (1 January 2027).** When you translate your menu, Waitron Cloud may send OpenAI your menu names and descriptions, including names only staff see, and reasons for cancellations, comps and discounts. Anthropic and Google are candidate providers. Cloud deletes its copy when your box releases the job or during cleanup, starting 24 hours after completion or, for unfinished jobs, submission.
+
 **Draft browser-check privacy notice for legal review.**
 
 **English.** Waitron Cloud is the controller responsible for how your data is used

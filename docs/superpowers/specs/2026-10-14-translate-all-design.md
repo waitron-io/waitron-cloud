@@ -276,7 +276,9 @@ Both prompts, as tested, are in the appendix. The prompt text lives only in this
 ## Providers and consent
 
 Update (1 January 2027, D848). The portal explains translation, corrections and suggestions.
-Provider names and deletion details move to the [privacy notice work](../../backlog.md).
+Provider names and deletion details move to the [draft privacy notice](../../cloud-processing-annexes.md).
+The list stored with an agreement records possible providers. It no longer describes what
+the owner saw. Do not rely on the provider-change conclusion below.
 
 The data-protection documents and the consent name **three possible language-model providers:
 OpenAI, Anthropic and Google** (owner, 2026-10-14). The service uses OpenAI today. Naming all three

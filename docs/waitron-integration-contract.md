@@ -2596,7 +2596,7 @@ Use your venue's id in the example. To withdraw, send
 `{"venueId":"11111111-1111-4111-8111-111111111111","choice":"withdraw"}` without a
 consent version. The reply has `consented:false` and `consentedAt:null`; the stored
 agreement remains in history. Only a current, enabled, email-verified owner can
-agree or withdraw. Unknown fields, another provider version and a version attached
+agree or withdraw. Unknown fields, another consent version and a version attached
 to withdrawal return 400 `invalid_input`. A different organisation's venue returns
 403 `forbidden`.
 
