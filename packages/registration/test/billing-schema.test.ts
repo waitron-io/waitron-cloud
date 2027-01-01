@@ -10,12 +10,12 @@ async function fixture(){
  const pool=new Pool({connectionString:process.env.TEST_DATABASE_URL,options:`-c search_path=${schema}`});
  try{
   await admin.query(`CREATE SCHEMA ${schema}`);await migrate(pool);
-  const org=randomUUID(),business=randomUUID(),otherBusiness=randomUUID(),foreignOrg=randomUUID(),foreignBusiness=randomUUID(),venue=randomUUID(),otherVenue=randomUUID();
-  await pool.query('INSERT INTO organisations(id) VALUES($1),($2)',[org,foreignOrg]);
-  await pool.query('INSERT INTO legal_businesses(id,organisation_id) VALUES($1,$2),($3,$2),($4,$5)',[business,org,otherBusiness,foreignBusiness,foreignOrg]);
-  await pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test'),($4,$2,$5,'test')",[venue,org,business,otherVenue,otherBusiness]);
+  const org=randomUUID(),business=randomUUID(),otherOrg=randomUUID(),otherBusiness=randomUUID(),foreignOrg=randomUUID(),foreignBusiness=randomUUID(),venue=randomUUID(),otherVenue=randomUUID();
+  await pool.query('INSERT INTO organisations(id) VALUES($1),($2),($3)',[org,otherOrg,foreignOrg]);
+  await pool.query('INSERT INTO legal_businesses(id,organisation_id) VALUES($1,$2),($3,$4),($5,$6)',[business,org,otherBusiness,otherOrg,foreignBusiness,foreignOrg]);
+  await pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test'),($4,$5,$6,'test')",[venue,org,business,otherVenue,otherOrg,otherBusiness]);
   const close=async()=>{await pool.end();await admin.query(`DROP SCHEMA ${schema} CASCADE`);await admin.end();};
-  return {pool,schema,org,business,otherBusiness,foreignOrg,foreignBusiness,venue,otherVenue,close};
+  return {pool,schema,org,business,otherOrg,otherBusiness,foreignOrg,foreignBusiness,venue,otherVenue,close};
  }catch(error){await pool.end();await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);await admin.end();throw error;}
 }
 type Fixture=Awaited<ReturnType<typeof fixture>>;
@@ -69,9 +69,9 @@ test('billing schema enforces uniqueness and immutable facts',async()=>{
    await refused(f,`DELETE FROM ${table}`,[],'55000');
    assert.equal((await f.pool.query(`SELECT count(*) FROM ${table}`)).rows[0].count,'1');
   }
-  await business({...f,business:f.otherBusiness});
-  await f.pool.query('INSERT INTO billing_venues(organisation_id,legal_business_id,venue_id) VALUES($1,$2,$3)',[f.org,f.otherBusiness,f.otherVenue]);
-  await refused(f,"INSERT INTO billing_charge_lines(organisation_id,legal_business_id,charge_id,venue_id,kind,quantity,cents) VALUES($1,$2,$3,$4,'hosted_days',1,100)",[f.org,f.otherBusiness,ids.charge,f.otherVenue],'23503');
+  await business({...f,org:f.otherOrg,business:f.otherBusiness});
+  await f.pool.query('INSERT INTO billing_venues(organisation_id,legal_business_id,venue_id) VALUES($1,$2,$3)',[f.otherOrg,f.otherBusiness,f.otherVenue]);
+  await refused(f,"INSERT INTO billing_charge_lines(organisation_id,legal_business_id,charge_id,venue_id,kind,quantity,cents) VALUES($1,$2,$3,$4,'hosted_days',1,100)",[f.otherOrg,f.otherBusiness,ids.charge,f.otherVenue],'23503');
   await refused(f,"UPDATE billing_hosted_days SET covered_by_charge_id=$1 WHERE venue_id=$2",[randomUUID(),f.venue],'23503');
  }finally{await f.close();}
 });

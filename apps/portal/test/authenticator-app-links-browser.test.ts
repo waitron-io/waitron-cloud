@@ -73,7 +73,8 @@ for (const where of ['connect', 'account', 'required'] as const) for (const loca
     for (const [width, colorScheme] of [[390, 'light'], [1280, 'light'], [390, 'dark'], [1280, 'dark']] as const) {
       await page.setViewportSize({width, height: 900});
       await page.emulateMedia({colorScheme});
-      const storeLink = (name: string) => page.getByRole('link', {name: `Google Authenticator: ${name}`});
+      assert.equal(await help.getByRole('link').count(), 2);
+      const storeLink = (name: string) => help.getByRole('link', {name: `Google Authenticator: ${name}`});
       const [apple, google] = await layoutPair(storeLink('App Store'), storeLink('Google Play'));
       assert.equal(apple.y, google.y, `both links on one line at ${width}`);
       await look(page, `${where}-${locale}-${width}-${colorScheme}`);

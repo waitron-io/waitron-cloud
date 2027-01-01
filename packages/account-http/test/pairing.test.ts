@@ -964,10 +964,12 @@ async function testBox(venueId: string) {
   assert.equal((await box.call('start')).status, 200);
   return box;
 }
-async function otherBusiness() {
-  const id = randomUUID();
-  await db.pool.query("INSERT INTO legal_businesses(id,organisation_id,name,country_code) VALUES($1,$2,'Second SL','ES')", [id, owner.organisationId]);
-  return id;
+async function otherBusiness(legalBusinessId=randomUUID(),taxNumber:string|null=null) {
+  const organisationId=randomUUID();
+  await db.pool.query("INSERT INTO organisations(id,name) VALUES($1,'Separate group')",[organisationId]);
+  await db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner,can_register_venues) VALUES($1,$2,true,true)',[owner.accountId,organisationId]);
+  await db.pool.query("INSERT INTO legal_businesses(id,organisation_id,name,country_code,tax_number) VALUES($1,$2,'Second SL','ES',$3)",[legalBusinessId,organisationId,taxNumber]);
+  return {organisationId,legalBusinessId};
 }
 async function answer(reply: Response, status: number, error: string) {
   assert.deepEqual({status: reply.status, body: await reply.json()}, {status, body: {error}});
@@ -989,7 +991,7 @@ test('a member who is not an owner is not told that the venue is live', async ()
 
 test('an owner who chose another business is not told that the venue is live', async () => {
   const box = await testBox(await liveVenue());
-  await answer(await browser('approve', {...choice(box), legalBusinessId: await otherBusiness()}), 403, 'permission_denied');
+  await answer(await browser('approve', {...choice(box), ...await otherBusiness()}), 403, 'permission_denied');
 });
 
 test('a wrong code is not told that the venue is live', async () => {
@@ -1021,7 +1023,7 @@ test('only an owner who chose its business is told that a second go-live request
   await answer(await second.account('approve'), 403, 'venue_went_live');
   assert.deepEqual(await saved(second.requestId), before);
   await answer(await second.account('inspect'), 403, 'permission_denied');
-  await answer(await second.account('approve', {legalBusinessId: await otherBusiness()}), 403, 'permission_denied');
+  await answer(await second.account('approve', {...await otherBusiness()}), 403, 'permission_denied');
   await answer(await second.account('approve', {legalBusinessId: 'not-an-id'}), 403, 'permission_denied');
   for (const sourceInstallationId of [randomUUID(), (await preparationInstallation()).sourceInstallationId]) {
     const unrelated = goLive({...source, sourceInstallationId});
@@ -1039,11 +1041,11 @@ test('an owner whose session ends while the approval waits is not told why the v
   assert.equal((await second.call('start')).status, 200);
   assert.equal((await first.call('complete')).status, 200);
   const box = await testBox(source.venueId);
-  const elsewhere = await testBox((await preparationInstallation()).venueId), legalBusinessId = await otherBusiness();
+  const elsewhere = await testBox((await preparationInstallation()).venueId), other = await otherBusiness();
   for (const [requestId, approve] of [
     [box.c.requestId, () => browser('approve', choice(box))],
     [second.requestId, () => second.account('approve')],
-    [elsewhere.c.requestId, () => browser('approve', {...choice(elsewhere), legalBusinessId})],
+    [elsewhere.c.requestId, () => browser('approve', {...choice(elsewhere), ...other})],
   ] as const) {
     const locker = await db.secondPool.connect();
     let approval: Promise<Response> | undefined;
@@ -1247,10 +1249,9 @@ test('the signed status reply says the venue belongs to another business until i
   const old=machine();await old.call('start');await browser('approve',choice(old));
   const {registration:{venueId}}=await (await old.call('complete')).json();
   await db.pool.query('UPDATE installations SET revoked_at=clock_timestamp()');
-  const legalBusinessId=randomUUID();
-  await db.pool.query("INSERT INTO legal_businesses(id,organisation_id,name,country_code) VALUES($1,$2,'Second SL','ES')",[legalBusinessId,owner.organisationId]);
+  const other=await otherBusiness();
   const box=machine();box.c.venueId=venueId;const {expiresAt}=await (await box.call('start')).json();
-  const refused=await browser('approve',{...choice(box),legalBusinessId});assert.equal(refused.status,403);assert.deepEqual(await refused.json(),{error:'venue_in_other_business'});
+  const refused=await browser('approve',{...choice(box),...other});assert.equal(refused.status,403);assert.deepEqual(await refused.json(),{error:'venue_in_other_business'});
   const waiting={requestId:box.c.requestId,venueId,environment:'test',expiresAt,state:'awaiting_cloud'};
   const status=await box.call('status');assert.equal(status.status,200);assert.deepEqual(await status.json(),{...waiting,refusal:'venue_in_other_business'});
   assert.deepEqual(await (await browser('inspect',{requestId:box.c.requestId,code:box.c.code})).json(),waiting);
@@ -1588,7 +1589,8 @@ for (const existing of [true,false]) test('source-signed business switch '+(exis
     await db.pool.query("INSERT INTO organisations(id,name) VALUES($1,'Second group')",[destination]);
     await db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner,can_register_venues) VALUES($1,$2,true,true)',[owner.accountId,destination]);
     await db.pool.query(`INSERT INTO legal_businesses(id,organisation_id,name,country_code,tax_number)
-      VALUES($1,$2,'Second SL','ES','b-12345678'),('ffffffff-ffff-ffff-ffff-ffffffffffff',$2,'Third SL','ES','B12345678')`,[match,destination]);
+      VALUES($1,$2,'Second SL','ES','b-12345678')`,[match,destination]);
+    await otherBusiness('ffffffff-ffff-ffff-ffff-ffffffffffff','B12345678');
   }
   const ids=[source.venueId,owner.organisationId,owner.accountId];
   await db.pool.query(`INSERT INTO venue_mail_signing(venue_id,organisation_id,domain,selector,public_key,ses_region,zone_id,dns_suffix,tag)
@@ -1649,8 +1651,7 @@ for (const table of ['billing_venues','billing_service_authority']) test('source
 
 for (const billed of [true,false]) test('source-signed business rejects malformed tax numbers and keeps the practice match, billed='+billed, async () => {
   const source=await preparationInstallation(), box=goLive(source);
-  await db.pool.query(`INSERT INTO legal_businesses(id,organisation_id,name,country_code,tax_number)
-    VALUES('00000000-0000-0000-0000-000000000001',$1,'Second SL','ES','B12345678')`,[owner.organisationId]);
+  await otherBusiness('00000000-0000-0000-0000-000000000001','B12345678');
   await db.pool.query("UPDATE legal_businesses SET tax_number='b-12345678' WHERE id=$1",[owner.legalBusinessId]);
   if (billed) await db.pool.query('INSERT INTO billing_service_authority(organisation_id,legal_business_id,venue_id,revision) VALUES($1,$2,$3,1)',
     [owner.organisationId,owner.legalBusinessId,source.venueId]);
@@ -1665,7 +1666,8 @@ for (const billed of [true,false]) test('source-signed business rejects malforme
 test('source-signed business switch refuses a changed practice binding', async () => {
   const source = await preparationInstallation(), box = goLive(source);
   assert.equal((await sourceStart(box,source)).status,200);
-  await db.pool.query('UPDATE venues SET legal_business_id=$2 WHERE id=$1',[source.venueId,await otherBusiness()]);
+  const other=await otherBusiness();
+  await db.pool.query('UPDATE venues SET organisation_id=$2,legal_business_id=$3 WHERE id=$1',[source.venueId,other.organisationId,other.legalBusinessId]);
   await answers(await box.call('status'),400,'pairing_unavailable');
   await answers(await box.call('complete'),400,'binding_conflict');
 });
@@ -1854,14 +1856,11 @@ async function pendingTransfer(group=owner.organisationId) {
   return {store,offer,session};
 }
 
-test('a transaction started before the invitation adds its business after it',async()=>{
-  const {offer,session}=await transaction(db.pool,async client=>{
-    const pending=await pendingTransfer();
+test('a transaction started before the invitation cannot add a second business to the offer',async()=>{
+  await assert.rejects(transaction(db.pool,async client=>{
+    await pendingTransfer();
     await client.query("INSERT INTO legal_businesses(id,organisation_id,name,country_code) VALUES($1,$2,'New SL','ES')",[randomUUID(),owner.organisationId]);
-    return pending;
-  });
-  const headers={origin,cookie:'__Host-cloud_session='+session.token,'x-csrf-token':session.csrfToken};
-  await answers(await request('/api/account/owner-transfers/accept',{id:offer.id},headers),409,'transfer_businesses_changed');
+  }),{code:'23505',constraint:'legal_businesses_organisation_id_key'});
 });
 
 test('Go live refuses a pending transfer of the destination at start and completion',async()=>{
@@ -1909,23 +1908,32 @@ test('a new Go live business stays with the sender when an earlier offer is acce
   assert.equal((await db.pool.query('SELECT account_id FROM organisation_memberships WHERE organisation_id=$1 AND is_owner',[group])).rows[0].account_id,owner.accountId);
 });
 
-for (const via of ['Account','setup']) test('a business added through '+via+' prevents accepting an older transfer',async()=>{
+for (const via of ['Account','setup']) test('a business added through '+via+' stays with the sender after accepting an older transfer',async()=>{
   await preparationInstallation();
   const {store,offer,session}=await pendingTransfer();
   if(via==='Account'){
     const reply=await request('/api/account/businesses',{legalName:'New SL',countryCode:'ES',taxNumber:'B12345678'},{origin,cookie,'x-csrf-token':csrf});
     assert.equal(reply.status,200);
   }else{
-    const box=setupBox();
-    await bindSetupBox(box,box.target);
-    const details=['ES','New venue',demoDetails[2],'B12345678','New SL'];
-    assert.equal((await request('/api/pairing/complete',box.signed('complete',details),{},box.target)).status,200);
+    for(const [offset,name] of ['First venue','Second venue'].entries()){
+      const box=setupBox();
+      await bindSetupBox(box,box.target,offset);
+      const details=['ES',name,demoDetails[2],'B12345678','New SL'];
+      assert.equal((await request('/api/pairing/complete',box.signed('complete',details),{},box.target)).status,200);
+    }
+    const venues=await db.pool.query("SELECT legal_business_id FROM venues JOIN legal_businesses b ON b.id=legal_business_id WHERE b.tax_number='B12345678'");
+    assert.equal(venues.rowCount,2);
+    assert.equal(venues.rows[0].legal_business_id,venues.rows[1].legal_business_id);
   }
-  assert.equal((await db.pool.query('SELECT id FROM legal_businesses WHERE organisation_id=$1',[owner.organisationId])).rowCount,2);
   const headers={origin,cookie:'__Host-cloud_session='+session.token,'x-csrf-token':session.csrfToken};
-  await answers(await request('/api/account/owner-transfers/accept',{id:offer.id},headers),409,'transfer_businesses_changed');
-  assert.equal((await db.pool.query('SELECT account_id FROM organisation_memberships WHERE organisation_id=$1 AND is_owner',[owner.organisationId])).rows[0].account_id,owner.accountId);
-  assert.equal((await store.decide(/__Host-cloud_session=([^;]+)/.exec(cookie)![1]!,csrf,offer.id,'cancel')).state,'cancelled');
+  const acceptance=await request('/api/account/owner-transfers/accept',{id:offer.id},headers);
+  assert.equal(acceptance.status,200);
+  assert.equal((await store.list(session.token)).find(row=>row.id===offer.id)?.state,'accepted');
+  const owners=await db.pool.query(`SELECT b.organisation_id,m.account_id FROM legal_businesses b
+    JOIN organisation_memberships m USING (organisation_id) WHERE m.is_owner AND (b.organisation_id=$1 OR b.tax_number=$2)
+    ORDER BY b.organisation_id=$1 DESC`,[owner.organisationId,'B12345678']);
+  assert.deepEqual(owners.rows.map(row=>row.account_id),[session.accountId,owner.accountId]);
+  assert.notEqual(owners.rows[0].organisation_id,owners.rows[1].organisation_id);
 });
 
 test('source-signed completion lets an ownership transfer clear the saved reply address', async t => {
@@ -1966,4 +1974,65 @@ test('source-signed completion lets an ownership transfer clear the saved reply 
     transfer.release();
     await completion?.catch(() => undefined);
   }
+});
+
+const finishSetup = (box: ReturnType<typeof setupBox>) => request('/api/pairing/complete',
+  box.signed('complete',['ES','Sol',demoDetails[2],'b-1234567 4','Sol SL']),{},box.target);
+
+for (const [reversed,named] of [[false,true],[true,true],[true,false]]) test('two setups share one business, reversed completion: '+reversed+', named: '+named,async()=>{
+  if (!named) await db.pool.query('DELETE FROM organisation_memberships WHERE account_id=$1',[owner.accountId]);
+  const first=setupBox(5), second=setupBox(5);
+  const {bound}=await bindSetupBox(first,first.target);
+  await bindSetupBox(second,second.target,1);
+  const [a,b]=reversed?[second,first]:[first,second];
+  const initial=await (await finishSetup(a)).json();
+  const reply=await finishSetup(b);
+  assert.equal(reply.status,200,await reply.clone().text());
+  const last=await reply.json();
+  assert.equal(last.registration.legalBusinessId,initial.registration.legalBusinessId);
+  assert.notEqual(last.registration.venueId,initial.registration.venueId);
+  const {organisationId,legalBusinessId}=last.registration;
+  const account=await (await request('/api/account/businesses',undefined,{origin,cookie})).json();
+  assert.equal(account.businesses.length,named&&reversed?2:1);
+  const approvals=await db.pool.query("SELECT organisation_id FROM security_audit_events WHERE venue_id=$1 AND event_type='pairing.local_approved'",[bound.provisionalRegistration.venueId]);
+  assert.deepEqual(new Set(approvals.rows.map(row=>row.organisation_id)),new Set([bound.provisionalRegistration.organisationId,organisationId]));
+  assert.deepEqual((reversed?last:initial).registration,{...bound.provisionalRegistration,organisationId,legalBusinessId});
+  assert.deepEqual(await (await finishSetup(b)).json(),last);
+  assert.deepEqual(await (await request('/api/pairing/status',b.signed('status',[]),{},b.target)).json(),last);
+  assert.equal((await db.pool.query('SELECT id FROM venues WHERE organisation_id=$1 AND legal_business_id=$2',[organisationId,legalBusinessId])).rowCount,2);
+});
+
+for (const provisional of [true,false]) test('offered business at setup, provisional: '+provisional,async()=>{
+  const box=setupBox(provisional?5:4);
+  await bindSetupBox(box,box.target);
+  const group=await otherBusiness(randomUUID(),'B12345674');
+  const {store,offer}=await pendingTransfer(group.organisationId);
+  await answer(await finishSetup(box),409,'transfer_pending');
+  assert.equal((await db.pool.query('SELECT id FROM venues WHERE organisation_id=$1',[group.organisationId])).rowCount,0);
+  await store.decide(/__Host-cloud_session=([^;]+)/.exec(cookie)![1]!,csrf,offer.id,'cancel');
+  assert.equal((await finishSetup(box)).status,200);
+});
+
+test('a billed provisional venue cannot change business',async()=>{
+  const box=setupBox(5),{bound}=await bindSetupBox(box,box.target);
+  const {organisationId,legalBusinessId,venueId}=bound.provisionalRegistration;
+  await otherBusiness(randomUUID(),'B12345674');
+  await db.pool.query('INSERT INTO billing_service_authority(organisation_id,legal_business_id,venue_id,revision) VALUES($1,$2,$3,1)',
+    [organisationId,legalBusinessId,venueId]);
+  await answer(await finishSetup(box),400,'billing_business_change');
+  assert.equal((await db.pool.query('SELECT tax_number FROM legal_businesses WHERE id=$1',[legalBusinessId])).rows[0].tax_number,null);
+});
+
+test('setup leaves a blank business on offer without a new venue',async()=>{
+  await pendingTransfer();
+  const box=setupBox(5),{bound}=await bindSetupBox(box,box.target);
+  assert.equal(bound.provisionalRegistration,undefined);
+  await answer(await finishSetup(box),409,'transfer_pending');
+  assert.equal((await db.pool.query('SELECT id FROM venues WHERE organisation_id=$1',[owner.organisationId])).rowCount,0);
+});
+
+test('an offer after binding stops setup of the provisional business',async()=>{
+  const box=setupBox(5),{bound}=await bindSetupBox(box,box.target);
+  await pendingTransfer(bound.provisionalRegistration.organisationId);
+  await answer(await finishSetup(box),409,'transfer_pending');
 });

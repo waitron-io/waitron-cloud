@@ -82,14 +82,13 @@ The times of the five `old-addresses`, `remote-page`, `venue-menu`, `venue-rows`
 Check a file’s time beside others when it moves out of a job of its own.
 The method file took 275 seconds alone in the source run and 411 seconds
 beside 33 other files in job 2 of [run 52013779583](https://github.com/waitron-io/waitron-cloud/actions/runs/52013779583).
-The [account HTTP table](../scripts/ci-account-http-durations.json) holds the rounded
-`durationMs` of every file in the four account HTTP jobs of
-[run 51754041834, attempt 1](https://github.com/waitron-io/waitron-cloud/actions/runs/51754041834/attempts/1).
-All 1,523 tests passed there, but job 3 was cancelled at eight minutes. The files of
-jobs 1 and 3 took 1.7 and 2.1 times as long there as in other runs of the same branch,
-so they weigh more here than they would in an even run.
-`email-code.test.ts` is newer than that run, so its time comes from
-[run 51803286958](https://github.com/waitron-io/waitron-cloud/actions/runs/51803286958), where every job passed.
+The [account HTTP table](../scripts/ci-account-http-durations.json) uses rounded
+`durationMs` from the account HTTP jobs of
+[run 53137261028](https://github.com/waitron-io/waitron-cloud/actions/runs/53137261028),
+including the files reported before job 4 timed out on its second attempt.
+The remaining files of job 4 use [its last complete run](https://github.com/waitron-io/waitron-cloud/actions/runs/53128446227/job/164519580857).
+The backup alarm time includes the separate database resets for each deletion state.
+These times are weights for sharing the work. Several files run at once in a job.
 Account HTTP and portal jobs stop after 12 minutes. Other package jobs stop after eight.
 Test deadlines remain 120 seconds for portal and 30 for registration and account HTTP.
 

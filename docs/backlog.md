@@ -146,20 +146,23 @@ checks English and Spanish portal text for the retired terms “organisation” 
 The [Business browser test](../apps/portal/test/account-businesses-browser.test.ts)
 checks the business name and tax ID, the country in **Add business** and the entries
 you keep if registration fails. The [keyboard checks](../apps/portal/test/venue-fit-browser.test.ts)
-cover skipping the menu and adding a business with Enter after you choose which businesses it joins.
+cover skipping the menu and adding a business with Enter without choosing a group.
 The [Account API checks](../packages/account-http/test/account-businesses.test.ts)
 cover exact retries across groups and registration during an offer.
-The [pairing checks](../packages/account-http/test/pairing.test.ts) cover refusal
-at acceptance after a new business joins through **Add business** or setup.
-Automatic Go live puts a new business in its own group, so an earlier offer of
-the practice group still works and the sender keeps the new business. Separate
-groups for **Add business** and setup remain open (D846).
+The [pairing checks](../packages/account-http/test/pairing.test.ts) cover
+adding a business through **Add business**, setup or automatic Go live during
+a transfer. The sender keeps the new business when the recipient accepts.
+The pairing tests also finish two setups for one tax ID in either order and
+retry a refused setup after the owner cancels the offer.
+The [transfer](../packages/registration/test/owner-transfer.test.ts),
+[billing](../packages/account-http/test/billing-account.test.ts) and pairing checks
+cover duplicate tax IDs at acceptance, on billing edits and during provisional setup.
 [Box recovery](../packages/registration/test/owner-recovery.test.ts) restores your
 current memberships across businesses once you enrol again.
-Migration 153 leaves earlier businesses undated. The check cannot detect additions
-made before that migration.
+The [upgrade check](../packages/registration/test/owner-transfer.test.ts) covers
+refusing shared groups before enforcing one business per group.
 The [handover checks](../apps/portal/test/owner-transfer-browser.test.ts) cover naming
-the businesses that transfer together. The local [Activity history test](../apps/portal/test/staff-history-browser.test.ts)
+the business in the offer. The local [Activity history test](../apps/portal/test/staff-history-browser.test.ts)
 checks the venue or business name and who acted in each entry. The local
 [venue list tests](../apps/portal/test/account-pages-browser.test.ts) cover grouping
 by business, showing the worst problem first and giving one next step per venue. The local
@@ -185,9 +188,10 @@ Choose **Business** or **Businesses** in the menu. Open **Account settings** fro
 The [Business page test](../apps/portal/test/account-pages-browser.test.ts) checks that you see the
 selected business’s tax number and venue link after a reload. An unknown ID opens the list.
 The same test checks that closing **Add business** discards your entries and Enter saves them.
-Open a business to transfer it. If several businesses go together, the button shows how many
-or says **Transfer all businesses** when you hand over every business you own.
-You see their names and venues before you confirm. Both transfer windows explain that
+With several businesses, you add another from the **Businesses** list. With one, you use
+**Add business** below its cards.
+Open the business you want to hand over and choose **Transfer business** under its tax ID.
+You see its name and venues before you confirm. Your other businesses stay with you. Both transfer windows explain that
 acceptance clears venue email settings and removes the payment method and the choice of paid plan.
 You can check the deadline of an offer you sent and cancel it on **Business** or **Businesses**.
 Open **Past transfers** there to see earlier offers, even after you transfer your last business.
@@ -462,9 +466,8 @@ movement and outage behaviour against the [requirements and deliberate limits](b
 [Qualify Turnstile and operator warnings](backlog/identity-and-organisations.md#signup-checks-and-operator-warnings)
 before enabling them. Repeat the [Stockholm setup](superpowers/plans/2026-11-21-cloud-setup-qualification.md#stockholm-result-21-november-2026)
 on a released Waitron box, including setup services.
-Confirm the rule for tax numbers when a venue reconnects under a new owner. Moving
-one business by itself and filing a new tax number when you own several organisations
-remain open.
+Confirm the rule for tax numbers when a venue reconnects under a new owner. Filing
+a new tax number when you own several organisations remains open.
 
 ## Free services for open-source Waitron
 

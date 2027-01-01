@@ -45,14 +45,16 @@ async function signedAccount(enrolled=true,completeAccount=account){
 test('recipient acceptance replaces the sole owner and preserves each account’s other businesses',async()=>{
  const store=new OwnerTransferStore(db.pool,db.outbox);
  const sender=await signedAccount(),recipient=await signedAccount();
- await db.pool.query('INSERT INTO legal_businesses(id,organisation_id,name,country_code) VALUES($1,$2,$3,$4)', [randomUUID(), sender.organisationId, 'Ana SL', 'ES']);
- await db.pool.query("INSERT INTO legal_businesses(id,organisation_id,country_code) VALUES(gen_random_uuid(),$1,'ES')",[sender.organisationId]);
+ const otherGroup=randomUUID();
+ await db.pool.query('INSERT INTO organisations(id) VALUES($1)',[otherGroup]);
+ await db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner,can_register_venues) VALUES($1,$2,true,true)',[sender.accountId,otherGroup]);
+ await db.pool.query("INSERT INTO legal_businesses(id,organisation_id,name,country_code) VALUES(gen_random_uuid(),$1,'Ana SL','ES')",[otherGroup]);
  const offer=await store.create(sender.token,sender.csrfToken,sender.organisationId,recipient.email,'es');
  assert.equal(offer.createdAt,(await db.pool.query('SELECT created_at FROM owner_transfers WHERE id=$1',[offer.id])).rows[0].created_at.toISOString());
- assert.deepEqual(offer.businessNames, ['Ana SL', 'Sol SL', '']);
+ assert.deepEqual(offer.businessNames, ['Sol SL']);
  const invitation=(await db.pool.query("SELECT * FROM email_outbox WHERE kind='owner_transfer' AND payload IS NOT NULL")).rows
   .map(row=>db.outbox.open(row)).find(mail=>'offerId' in mail&&mail.offerId===offer.id);
- assert.deepEqual(invitation,{email:recipient.email,locale:'es',offerId:offer.id,event:'invitation',businessNames:['Ana SL','Sol SL','']});
+ assert.deepEqual(invitation,{email:recipient.email,locale:'es',offerId:offer.id,event:'invitation',businessNames:['Sol SL']});
  assert.equal(offer.state,'pending');assert.equal(offer.recipientEmail,recipient.email);
  const pending=await store.list(recipient.token);
  assert.equal(pending.length,1);
@@ -60,7 +62,8 @@ test('recipient acceptance replaces the sole owner and preserves each account’
  assert.equal((await store.list(sender.token))[0]!.organisationName,'Café Sol');
  assert.equal((await db.pool.query('SELECT count(*) FROM organisation_memberships WHERE account_id=$1 AND organisation_id=$2',[recipient.accountId,sender.organisationId])).rows[0].count,'0');
  const done=await store.decide(recipient.token,recipient.csrfToken,offer.id,'accept');assert.equal(done.state,'accepted');
- await db.pool.query('INSERT INTO legal_businesses(id,organisation_id,name,country_code) VALUES($1,$2,$3,$4)', [randomUUID(), sender.organisationId, 'New Owner SL', 'ES']);
+ assert.deepEqual((await db.pool.query('SELECT account_id FROM organisation_memberships WHERE organisation_id=$1',[otherGroup])).rows,[{account_id:sender.accountId}]);
+ await db.pool.query("UPDATE legal_businesses SET name='New Owner SL' WHERE organisation_id=$1",[sender.organisationId]);
  await db.pool.query('UPDATE organisations SET name=$2 WHERE id=$1', [sender.organisationId, 'New Owner Group']);
  const pastOffer=(await store.list(sender.token))[0]!;
  assert.deepEqual(pastOffer.businessNames, [], 'historical offers do not show the new owner’s businesses');
@@ -136,7 +139,7 @@ for(const action of ['accept','cancel'] as const)test(`${action} queues both par
  const sent:unknown[]=[];const worker=new EmailWorker(db.pool,db.outbox,{async sendServiceAlert(){},async sendVerification(){},async sendPasswordReset(){},async sendPasswordChanged(){},async sendOwnerTransfer(m:unknown){sent.push(m);}});
  // Drain all pending work, including the now-obsolete invitation, before claiming a message was refused.
  while(await worker.runOnce()){};
- assert.deepEqual(sent.filter(m=>(m as {offerId:string}).offerId===offer.id),[{email:recipient.email,locale:'es',offerId:offer.id,event:action==='accept'?'accepted':'cancelled'}]);
+ assert.deepEqual(sent.filter(m=>(m as {offerId:string}).offerId===offer.id),[{email:recipient.email,locale:'es',offerId:offer.id,businessNames:['Sol SL'],event:action==='accept'?'accepted':'cancelled'}]);
 });
 test('initial recipient app enrollment preserves only its offer, ends the session and permits a fresh signed-in acceptance',async()=>{
  const sender=await signedAccount(),recipient=await signedAccount(false),store=new OwnerTransferStore(db.pool,db.outbox),offer=await store.create(sender.token,sender.csrfToken,sender.organisationId,recipient.email);
@@ -248,7 +251,7 @@ test('upgrade refuses duplicate owners and preserves both rows until the duplica
   assert.deepEqual((await legacy.pool.query('SELECT account_id FROM organisation_memberships WHERE organisation_id=$1 AND is_owner ORDER BY account_id',[org])).rows,[first,second].sort().map(account_id=>({account_id})));
   assert.equal((await legacy.pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count,'67');
   await legacy.pool.query('DELETE FROM organisation_memberships WHERE account_id=$1',[second]);await migrate(legacy.pool);
-  assert.equal((await legacy.pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count,'151');
+  assert.equal((await legacy.pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count,'152');
  }finally{await legacy.close();await old.close();}
 });
 
@@ -352,4 +355,38 @@ test('recovered scope: handover cannot widen a recipient or give away an outside
  await setRecoveryScope(db.pool,recipient.accountId,recipient.organisationId);await assert.rejects(store.decide(recipient.token,recipient.csrfToken,offer.id,'accept'),/transfer_unavailable|permission_denied/);
  await setRecoveryScope(db.pool,sender.accountId);await assert.rejects(store.create(sender.token,sender.csrfToken,sender.organisationId,'another@example.test'),/transfer_unavailable|permission_denied/);
  await setRecoveryScope(db.pool,sender.accountId,sender.organisationId);assert.ok((await store.list(sender.token)).some(o=>o.id===offer.id));
+});
+
+test('upgrade refuses shared groups without changing businesses, schema or migration history',async()=>{
+ const old=await migrationRelease(117),legacy=await database();
+ try{
+  const {pool,schema}=legacy;
+  await pool.query('DROP SCHEMA '+schema+' CASCADE; CREATE SCHEMA '+schema);
+  await old.migrate(pool);
+  const a=randomUUID(),b=randomUUID(),c=randomUUID();
+  await pool.query('INSERT INTO organisations(id) VALUES ($1),($2),($3)',[a,b,c]);
+  const insert='INSERT INTO legal_businesses(id,organisation_id,country_code) SELECT gen_random_uuid(),id,\'ES\' FROM unnest($1::uuid[]) AS t(id)';
+  await pool.query(insert,[[a,a,b,b,b,c]]);
+  const snapshot=async()=>[
+   (await pool.query('SELECT * FROM legal_businesses ORDER BY id')).rows,
+   (await pool.query('SELECT * FROM schema_migrations ORDER BY name')).rows,
+   (await pool.query('SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=\'legal_businesses\' ORDER BY ordinal_position')).rows
+  ];
+  const beforeUpgrade=await snapshot();
+  await assert.rejects(migrate(pool),/2 groups contain more than one business/);
+  assert.deepEqual(await snapshot(),beforeUpgrade);
+  await pool.query('DELETE FROM legal_businesses WHERE organisation_id IN ($1,$2)',[a,b]);
+  await migrate(pool);
+  await assert.rejects(pool.query(insert,[[c]]),{code:'23505'});
+ }finally{await legacy.close();await old.close();}
+});
+
+test('a duplicate tax ID at acceptance leaves the business with the sender',async()=>{
+ const sender=await signedAccount(),recipient=await signedAccount(),store=new OwnerTransferStore(db.pool,db.outbox);
+ await db.pool.query("UPDATE legal_businesses SET tax_number='B12345674' WHERE organisation_id=$1",[sender.organisationId]);
+ const offer=await store.create(sender.token,sender.csrfToken,sender.organisationId,recipient.email);
+ await db.pool.query("UPDATE legal_businesses SET tax_number='b-1234567 4' WHERE organisation_id=$1",[recipient.organisationId]);
+ await assert.rejects(store.decide(recipient.token,recipient.csrfToken,offer.id,'accept'),{code:'duplicate_tax_number'});
+ assert.equal((await store.list(sender.token))[0]!.state,'pending');
+ assert.deepEqual((await db.pool.query('SELECT account_id FROM organisation_memberships WHERE organisation_id=$1 AND is_owner',[sender.organisationId])).rows,[{account_id:sender.accountId}]);
 });

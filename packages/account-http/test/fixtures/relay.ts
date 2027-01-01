@@ -22,10 +22,11 @@ export async function relayFixture(){
   running=await startAccountServer({pool:db.pool,outbox:db.outbox,config:{portalOrigin:origin,production:false,rateKey:db.rateKey,trustedProxyIps:[]},port:0,leaseIssuer:issuer,...(paid?paidPlan:{}),...(withPortal?{portalAssets:new Map([['/index.html',{body:Buffer.from('<html>Portal</html>'),contentType:'text/html'}]])}:{}),...(config?{relay:config}: {})} as Parameters<typeof startAccountServer>[0]);
  }
  await start();
- async function venue(owner?:{accountId:string;organisationId:string},live=false){
+ async function venue(owner?:{accountId:string},live=false){
   const environment=live?'production' as const:'test' as const;
-  const accountId=owner?.accountId??randomUUID(),organisationId=owner?.organisationId??randomUUID(),venueId=randomUUID(),installationId=randomUUID(),business=randomUUID();
-  if(!owner){await db.pool.query('INSERT INTO cloud_accounts(id) VALUES($1)',[accountId]);await db.pool.query('INSERT INTO cloud_credentials(account_id,email,email_verified_at) VALUES($1,$2,clock_timestamp())',[accountId,`${accountId}@example.test`]);await db.pool.query('INSERT INTO organisations(id) VALUES($1)',[organisationId]);await db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner) VALUES($1,$2,true)',[accountId,organisationId]);}
+  const accountId=owner?.accountId??randomUUID(),organisationId=randomUUID(),venueId=randomUUID(),installationId=randomUUID(),business=randomUUID();
+  if(!owner){await db.pool.query('INSERT INTO cloud_accounts(id) VALUES($1)',[accountId]);await db.pool.query('INSERT INTO cloud_credentials(account_id,email,email_verified_at) VALUES($1,$2,clock_timestamp())',[accountId,`${accountId}@example.test`]);}
+  await db.pool.query('INSERT INTO organisations(id) VALUES($1)',[organisationId]);await db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner) VALUES($1,$2,true)',[accountId,organisationId]);
   await db.pool.query('INSERT INTO legal_businesses(id,organisation_id) VALUES($1,$2)',[business,organisationId]);
   await db.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,$4)",[venueId,organisationId,business,environment]);
   const key=generateKeyPairSync('ed25519'),publicKey=key.publicKey.export({type:'spki',format:'der'}).toString('base64url');

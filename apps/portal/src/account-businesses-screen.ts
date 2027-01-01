@@ -12,7 +12,7 @@ import type {PortalApp} from './app.ts';
 async function focusRegistration(form?: Element) {
   if (!(form instanceof HTMLElement)) return;
   await form.querySelector('wt-modal')?.updateComplete;
-  await focusControl(form, 'select, #business-name');
+  await focusControl(form, '#business-name');
 }
 
 function focusReadError(app: PortalApp) {
@@ -45,9 +45,8 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
   const names = businessLabels(data?.businesses.map(b => b.legalName || c.unnamedBusiness) ?? []);
   const places = selected ? venues(selected.id) : [];
   const groups = data?.organisations.filter(group => group.canRegister) ?? [];
-  const labels = businessLabels(groups.map(group => data!.businesses.some(b => b.organisationId === group.id)
-    ? controller.names(group.id, app.locale, c.unnamedBusiness) : c.businessEmpty));
   const error = controller.error && (!data || !controller.readError) ? c[controller.error] : '';
+  const duplicate = controller.error === 'billingDuplicateTax';
   const focusError = () => {
     const section = app.root.querySelector<HTMLElement>('#account-businesses');
     if (section && controller.error) focusRedLine(section);
@@ -55,14 +54,12 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
   const update = (form: HTMLFormElement, pressed = false) => {
     const fields = [...form.querySelectorAll<WtInput>('wt-input')];
     const empty = fields.filter(field => !field.value.trim());
-    const group = form.querySelector('select');
     if (pressed) form.dataset.attempted = 'true';
-    const blocked = !!form.dataset.attempted && (!!empty.length || group?.value === '');
-    if (group) group.ariaInvalid = String(blocked && !group.value);
+    const blocked = !!form.dataset.attempted && !!empty.length;
     for (const field of fields) field.invalid = blocked && empty.includes(field);
     const button = form.querySelector('wt-button')!;
     button.disabled = busy || blocked;
-    if (pressed && blocked) (empty[0] ?? group)?.focus();
+    if (pressed && blocked) empty[0]?.focus();
     return button;
   };
   const sync = (button?: Element) => {
@@ -72,6 +69,7 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
     const form = event.currentTarget as HTMLFormElement;
     update(form);
     if (!controller.error || controller.readError) return;
+    if (duplicate && event.target !== form.querySelector('#business-tax-number')) return;
     controller.error = undefined;
     app.draw();
   };
@@ -100,6 +98,7 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
     for (const input of inputs) body[input.name] = input.value;
     if (!await controller.request(body)) {
       if (!controller.data) { app.addingBusiness = false; app.draw(); focusReadError(app); }
+      else if (controller.error === 'billingDuplicateTax') await focusControl(form, '#business-tax-number');
       else focusError();
       return;
     }
@@ -108,24 +107,18 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
   };
 
   const registration = () => html`<form ${ref(focusRegistration)} novalidate aria-label=${c.businessRegister}
-      @wt-change=${edit} @change=${edit} @keydown=${enter} @submit=${submit}>
+      @wt-change=${edit} @keydown=${enter} @submit=${submit}>
     <wt-modal class="action-window" size="compact" open .heading=${c.businessRegister}
       .dismissible=${!controller.pending} @wt-close=${close}>
       <div class="business-choice">
-      ${groups.length > 1 ? html`<label class="business-choice"><span>${c.businessJoin}<span class="star">*</span></span>
-        <select name="organisationId" required ?disabled=${busy}>
-          <option value="" disabled selected>${c.businessChoose}</option>
-          ${groups.map((group, i) => html`<option value=${group.id}>${labels[i]}</option>`)}
-        </select></label>` : groups[0] ? html`
-          <input type="hidden" name="organisationId" value=${groups[0].id}>` : nothing}
       <wt-input id="business-name" name="legalName" .label=${c.legalName} .maxlength=${200}
         autocomplete="organization" required .disabled=${busy}></wt-input>
       <wt-input id="business-tax-number" name="taxNumber" .label=${c.businessTaxNumber} .maxlength=${32}
-        required .disabled=${busy}></wt-input>
+        required .error=${duplicate ? error : ''} .disabled=${busy}></wt-input>
       <dl class="details">${detailRow(c.businessCountry, countryNames.of(data!.countryCode))}</dl>
       <input type="hidden" name="countryCode" value=${data!.countryCode}>
       </div>
-      <div slot="footer" class="remote-actions"><wt-form-actions .error=${error}>
+      <div slot="footer" class="remote-actions"><wt-form-actions .error=${duplicate ? '' : error}>
         <wt-button variant="primary" ${ref(sync)} @click=${save}>${c.businessRegister}</wt-button>
         <wt-button slot="cancel" .disabled=${controller.pending} @click=${close}>${c.billingBackupCancel}</wt-button>
       </wt-form-actions></div>
@@ -144,23 +137,25 @@ export function accountBusinessesScreen(app: PortalApp, countryNames: Intl.Displ
   return html`<section id="account-businesses" class="restaurant-cards" aria-label=${app.title()}>
     ${notice}
     ${!data && !failure ? html`<div class="first-content-read">${listReadShapes()}</div>` : nothing}
-    ${selected ? html`<wt-card>${factRow(app, undefined, c.businessTaxNumber, false, selected.taxNumber ?? '—')}</wt-card>
+    ${selected ? html`<wt-card>${factRow(app, undefined, c.businessTaxNumber, false, selected.taxNumber ?? '—')}
+      <div class="snapshot-actions">${transferBusiness(app, selected.organisationId)}</div>
+    </wt-card>
       ${list.known ? html`<wt-card><h2>${places.length === 1 ? c.venueTitle : c.venues}</h2>
         ${places.length ? places.map(v => factRow(app, '/account/venues/' + v.venueId, '', false, app.venueTitle(v))) : empty}
       </wt-card>` : nothing}` : data?.businesses.length ? html`<wt-card class="business-list">${data.businesses.map((b, i) =>
         factRow(app, '/account/business/' + b.id, names[i]!, false,
           venues(b.id).map(v => app.venueTitle(v)).join(', ') || empty))}</wt-card>`
       : data ? html`<p>${c.historyNoOrganisations}</p>` : nothing}
+    ${!selected && app.enteringRecipient ? transferBusiness(app) : nothing}
+    ${(!selected || !app.multipleBusinesses) && (groups.length || data?.canStartOrganisation) ? html`
     <div class="snapshot-actions">
-    ${transferBusiness(app, selected?.organisationId)}
-    ${groups.length || data?.canStartOrganisation ? html`
       <wt-button id="add-business" @click=${() => {
         app.addingBusiness = true;
         controller.added = false;
         app.draw();
       }}>${c.businessRegister}</wt-button>
       ${controller.added ? html`<p role="status">${c.businessAdded}</p>` : nothing}
-      ${app.addingBusiness ? registration() : nothing}` : nothing}
-    </div>
+      ${app.addingBusiness ? registration() : nothing}
+    </div>` : nothing}
   </section>`;
 }

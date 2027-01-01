@@ -1,3 +1,4 @@
+import {normaliseTaxNumber} from '../../../packages/registration/src/tax-number.ts';
 import {accountRequest} from './api.ts';
 import type {Copy} from './locale.ts';
 
@@ -68,13 +69,20 @@ export class AccountBusinessesController {
     this.pending = false;
   this.unreachable = !result.ok && result.status === 0;
     if (result.ok) {
+      const prior = this.data;
       this.data = result.value;
+      if (body?.taxNumber && prior?.businesses.some(b => b.countryCode === body.countryCode &&
+          b.taxNumber && normaliseTaxNumber(b.taxNumber) === normaliseTaxNumber(body.taxNumber!))) {
+        this.error = 'billingDuplicateTax';
+        this.#changed();
+        return false;
+      }
       this.added = !!body;
     } else {
       this.#retryUntil = Math.max(this.#retryUntil, performance.now() + result.retryAfterMs);
       if (result.status === 401 || result.status === 403) this.data = undefined;
       this.error = result.code === 'country_unavailable' ? 'countryUnavailable'
-        : result.code === 'business_match_ambiguous' ? 'businessMatchAmbiguous'
+        : result.code === 'business_match_ambiguous' ? 'billingDuplicateTax'
         : result.status === 400 ? 'businessInvalid'
         : result.status === 403 ? 'forbidden' : result.status === 429 ? 'limited' : 'unavailable';
     }

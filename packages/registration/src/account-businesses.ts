@@ -4,8 +4,9 @@ import {IdentityError, organisationScopeSql, resolveSession} from '@waitron-clou
 import {RegistrationError} from './index.ts';
 import {requireSignupCountry} from './signup.ts';
 import {transaction} from './transaction.ts';
+import {normaliseTaxNumber} from './tax-number.ts';
 
-export const normaliseTaxNumber = (value: string) => value.toUpperCase().replace(/[\s-]/g, '');
+export {normaliseTaxNumber};
 export function ordinaryOrganisationSql(organisationId: string) {
   // Cleanup retains the labelled venue row so the demo organisation stays reserved.
   return `NOT EXISTS (SELECT 1 FROM venues demo WHERE demo.organisation_id=${organisationId} AND demo.venue_kind='demo')`;
@@ -20,13 +21,20 @@ export async function lockOwnedOrganisations(client: PoolClient, accountId: stri
     WHERE ${ownedScope} AND m.can_register_venues ORDER BY o.id FOR UPDATE OF o FOR SHARE OF m`, [accountId])).rows;
 }
 
-export async function matchingTaxBusinesses(client: PoolClient, organisations: string[], countryCode: string, taxNumber: string) {
+export async function matchingTaxBusinesses(client: PoolClient, organisations: string[], countryCode: string | null, taxNumber: string) {
   const number = normaliseTaxNumber(taxNumber);
   if (!number || !organisations.length) return [];
   const rows = (await client.query<{id: string; organisation_id: string; tax_number: string; name: string | null}>(`SELECT id,organisation_id,tax_number,name
-    FROM legal_businesses WHERE organisation_id=ANY($1::uuid[]) AND country_code=$2 AND tax_number IS NOT NULL
+    FROM legal_businesses WHERE organisation_id=ANY($1::uuid[]) AND country_code IS NOT DISTINCT FROM $2 AND tax_number IS NOT NULL
     ORDER BY id FOR SHARE`, [organisations, countryCode])).rows;
   return rows.filter(business => normaliseTaxNumber(business.tax_number) === number);
+}
+
+// The caller locks the account before changing ownership or tax details.
+export async function taxNumberInUse(client: PoolClient, accountId: string, organisationId: string, country: string | null, number: string) {
+  const others = await client.query<{id: string}>(`SELECT o.id FROM organisation_memberships m
+    JOIN organisations o ON o.id=m.organisation_id WHERE ${ownedScope} AND o.id<>$2`, [accountId, organisationId]);
+  return (await matchingTaxBusinesses(client, others.rows.map(o => o.id), country, number)).length > 0;
 }
 
 export async function lockBlankBusiness(client: PoolClient, accountId: string, organisationId: string, countryCode: string) {
@@ -59,7 +67,7 @@ export async function createFirstOrganisation(client: PoolClient, accountId: str
   return insertOwnedOrganisation(client, accountId, name);
 }
 
-export async function createDemoOrganisation(client: PoolClient, accountId: string, name: string) {
+export async function createAdditionalOrganisation(client: PoolClient, accountId: string, name: string) {
   const account = await client.query('SELECT id FROM cloud_accounts WHERE id=$1 AND recovery_organisation_id IS NULL', [accountId]);
   if (!account.rowCount) return undefined;
   return insertOwnedOrganisation(client, accountId, name);
@@ -74,8 +82,10 @@ export async function insertOwnedOrganisation(client: PoolClient, accountId: str
 }
 
 async function readBusinesses(client: PoolClient, accountId: string) {
-  const organisations = (await client.query<{id: string; name: string | null; canRegister: boolean}>(`SELECT o.id,o.name,m.can_register_venues AS "canRegister"
-    FROM organisation_memberships m JOIN organisations o ON o.id=m.organisation_id WHERE ${ownedScope} ORDER BY o.name,o.id`, [accountId])).rows;
+  const organisations = (await client.query<{id: string; name: string | null; canRegister: boolean}>(`SELECT o.id,o.name,
+    m.can_register_venues AND a.recovery_organisation_id IS NULL AS "canRegister"
+    FROM organisation_memberships m JOIN organisations o ON o.id=m.organisation_id
+    JOIN cloud_accounts a ON a.id=m.account_id WHERE ${ownedScope} ORDER BY o.name,o.id`, [accountId])).rows;
   const businesses = (await client.query<{id: string; organisationId: string; legalName: string | null; countryCode: string | null; taxNumber: string | null}>(
     `SELECT id,organisation_id AS "organisationId",name AS "legalName",country_code AS "countryCode",tax_number AS "taxNumber"
     FROM legal_businesses WHERE organisation_id=ANY($1::uuid[]) ORDER BY name,id`, [organisations.map(o => o.id)])).rows;
@@ -115,9 +125,6 @@ export class AccountBusinessStore {
       const organisations = await lockOwnedOrganisations(client, accountId);
       const selected = details.organisationId;
       if (selected && !organisations.some(org => org.id === selected)) throw new IdentityError('permission_denied');
-      if (!selected && organisations.length > 1) throw new RegistrationError('business_match_ambiguous');
-      const organisationId = selected ?? organisations[0]?.id ?? await createFirstOrganisation(client, accountId, name);
-      if (!organisationId) throw new IdentityError('permission_denied');
       const matches = await matchingTaxBusinesses(client, organisations.map(org => org.id), country, taxNumber);
       const match = matches[0];
       if (match) {
@@ -126,9 +133,17 @@ export class AccountBusinessStore {
         }
         return;
       }
-      await client.query('UPDATE organisations SET name=$2 WHERE id=$1 AND name IS NULL', [organisationId, name]);
-      const blank = await lockBlankBusiness(client, accountId, organisationId, country);
-      if (blank?.name === name && await fillBlankBusinessTaxNumber(client, blank.id, taxNumber)) return;
+      if (organisations.length === 1) {
+        const id = organisations[0]!.id;
+        const blank = await lockBlankBusiness(client, accountId, id, country);
+        if (blank?.name === name && await fillBlankBusinessTaxNumber(client, blank.id, taxNumber)) {
+          await client.query('UPDATE organisations SET name=$2 WHERE id=$1 AND name IS NULL', [id, name]);
+          return;
+        }
+      }
+      const create = organisations.length ? createAdditionalOrganisation : createFirstOrganisation;
+      const organisationId = await create(client, accountId, name);
+      if (!organisationId) throw new IdentityError('permission_denied');
       await client.query(`INSERT INTO legal_businesses(id,organisation_id,name,country_code,tax_number)
         VALUES ($1,$2,$3,$4,$5)`, [randomUUID(), organisationId, name, country, taxNumber]);
     });

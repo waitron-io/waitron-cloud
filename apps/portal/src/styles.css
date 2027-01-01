@@ -139,8 +139,9 @@ button:disabled { cursor: default; opacity: .6; }
 .operator-section li + li { margin-block-start: .75rem; }
 #operator-venue-search wt-button { justify-self: start; }
 #account-businesses .business-choice :is(wt-input, dl) { margin: 0; }
+#account-businesses .venue-fact:has(+ .snapshot-actions) { padding-block-end: 0; }
 #account-businesses > .snapshot-actions { margin: 0; }
-#account-businesses > .snapshot-actions:not(:has(wt-button)) { display: none; }
+#account-businesses wt-card > .snapshot-actions:not(:has(wt-button)) { display: none; }
 .business-list .fact-label { color: inherit; font-size: 1rem; font-weight: 600; }
 .business-list .fact-value { color: var(--wt-color-text-muted); font-size: .875rem; font-weight: 400; }
 .account-settings:not([full-screen])::part(dialog) { height: fit-content; }
@@ -460,7 +461,7 @@ section > wt-form-actions.in-place { --wt-form-actions-surface: transparent; }
 .picking:has(:disabled) { cursor: not-allowed; }
 .picking :disabled + .tick-box { opacity: var(--wt-opacity-disabled); }
 .picking :focus-visible + .tick-box { outline: var(--wt-focus-ring); outline-offset: var(--wt-focus-offset); }
-.action-window > p, .action-window > [role=status] > p { margin: 0 0 var(--wt-space-3); }
+.action-window > .transfer-business, .action-window > p, .action-window > [role=status] > p { margin: 0 0 var(--wt-space-3); }
 .backup-list dl, .action-window dl:not(.dns-record) { display: grid; grid-template-columns: 1fr auto; gap: .5rem; align-items: baseline; }
 .backup-list dd, .action-window dl:not(.dns-record) dd { margin: 0; text-align: end; font-weight: 700; }
 .public-addresses { display: grid; gap: var(--wt-space-4); grid-template-columns: minmax(0, 1fr); }
@@ -487,7 +488,7 @@ section > wt-form-actions.in-place { --wt-form-actions-surface: transparent; }
 .venue-step > .tap-link:first-child { margin-block-start: calc(-1 * var(--wt-space-2)); }
 .venue-step > :first-child { font-size: 1rem; font-weight: 600; }
 .venue-step > :last-child:not(.tap-link) { margin-block-end: 0; }
-.venue-step > .snapshot-actions { display: flex; margin-block: var(--wt-space-3) 0; }
+#account-businesses wt-card > .snapshot-actions, .venue-step > .snapshot-actions { display: flex; margin-block: var(--wt-space-3) 0; }
 .steps { margin: 0; padding-inline-start: 1.5rem; }
 .steps li + li { margin-block-start: .75rem; }
 .steps li::marker { color: var(--wt-color-primary); font-weight: 600; }

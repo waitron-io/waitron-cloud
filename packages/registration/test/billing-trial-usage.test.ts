@@ -75,7 +75,7 @@ test('trial usage counts distinct traffic dates inside the exact stored trial',a
   await f.coverage();
   for(const at of ['2026-10-31T23:59:59.999Z','2026-11-01T00:00:00.000Z','2026-11-01T10:00:00.000Z','2026-11-02T10:00:00.000Z','2026-12-01T00:00:00.000Z'])await f.traffic(at);
   await f.traffic('2026-11-03T10:00:00.000Z',f.venues[1]!);
-  await f.traffic('2026-11-03T10:00:00.000Z',f.otherVenue);
+  await f.traffic('2026-11-03T10:00:00.000Z',f.otherVenue,f.other.organisationId);
   await f.traffic('2026-11-03T10:00:00.000Z',f.foreignVenue,f.foreign.organisationId);
   await f.traffic('2026-11-03T10:00:00.000Z',f.venueId,f.scope.organisationId,'public');
   assert.deepEqual(await f.read(),{complete:true,usage:{...unused,remoteTrafficDays:2}});

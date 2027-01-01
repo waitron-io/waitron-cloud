@@ -110,6 +110,12 @@ files:
 | Billing edit | Another business in your account already uses this tax ID. | Otro negocio de tu cuenta ya usa este NIF. |
 | Accept transfer | You can’t accept this transfer because a business in your account already uses this tax ID. | No puedes aceptar este traspaso porque un negocio de tu cuenta ya usa este NIF. |
 
+On 31 December 2026 at 22:14 the watcher changed the acceptance wording above.
+See `transferDuplicateTax` in [the portal translations](../../../apps/portal/src/locale.ts).
+At 23:44 the watcher cleared removing the owner's access to an unnamed setup group
+left with no tax ID, venues or other members. Keep its history and record the local
+approval at the destination too.
+
 ```text
 Land-check:
 product: 100-220

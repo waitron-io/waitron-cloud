@@ -47,6 +47,10 @@ Keep the database launcher, migration behaviour, assertions and deadlines.
 - The [account HTTP event](https://github.com/waitron-io/waitron-cloud/actions/runs/41859910075/job/126686634772)
   is separate: about 402 seconds of runner setup, then image inspection reached its 120-second limit before any
   test ran. Capture the slow operation and runner timings on a recurrence.
+- Account HTTP shard 4 reached its 12-minute limit after
+  [case 302](https://github.com/waitron-io/waitron-cloud/actions/runs/53030067955/job/164204202795)
+  and again after [case 315](https://github.com/waitron-io/waitron-cloud/actions/runs/53051233496/job/164274229465).
+  In the second run a setup case passed less than three seconds before cancellation.
 
 ## Other fixture causes still unknown
 

@@ -655,19 +655,8 @@ for (const [name, older, newest, before, afterwards] of [
   ['a refused copy under one not checked yet', 'failed', undefined, ['refused'], ['refused']],
   ['an unchecked copy under a refused one', undefined, 'failed', ['refused', 'unchecked'], ['unchecked']],
 ] satisfies [string, Copy['result'], Copy['result'], string[], string[]][]) test(`the daily email after its owner deletes the newest of ${name}`, async () => {
-  for (const state of ['kept', 'being deleted', 'gone', 'expired']) {
-    await resetSchema(db.pool);
-    operator = (await connectedVenue(db, issuer, 'http://localhost')).accountId;
-    const venue = await venueWithPlace();
-    await copy(venue, {hours: 30, result: older});
-    const id = await copy(venue, {hours: 6, result: newest});
-    if (state === 'expired') await db.pool.query('UPDATE backup_points SET deleting=true,deleted_at=clock_timestamp() WHERE id=$1', [id]);
-    else if (state !== 'kept') await ordered(id, state === 'gone');
-    await pass();
-    // Without an order, what is left speaks for itself.
-    const expected = state === 'kept' ? before : state === 'expired' ? older === 'failed' ? ['refused'] : older ? [] : ['unchecked'] : afterwards;
-    assert.deepEqual(await emails(), expected.length ? [[{venueId: venue.venueId, reasons: expected}]] : [], state);
-  }
+  const expired = older === 'failed' ? ['refused'] : older ? [] : ['unchecked'];
+  await checkDeletionStates({result: older}, {result: newest}, before, afterwards, expired);
 });
 
 for (const [name, older, newest, before, afterwards, unordered, result = 'verified'] of [
@@ -677,11 +666,15 @@ for (const [name, older, newest, before, afterwards, unordered, result = 'verifi
   ['a large copy above a small one', 100, warnAt + 1, ['large'], [], []],
   ['a large copy with no other', undefined, warnAt + 1, ['large'], [], []],
 ] satisfies [string, number | undefined, number, string[], string[], string[], Copy['result']?][]) test(`the email about size after its owner deletes the newest of ${name}`, async () => {
+  await checkDeletionStates(older ? {size: older, result: 'verified'} : undefined, {size: newest, result}, before, afterwards, unordered);
+});
+
+async function checkDeletionStates(older: Copy | undefined, newest: Copy, before: string[], afterwards: string[], unordered: string[]) {
   const expected = [];
   for (const [state, reasons] of [['kept', before], ['being deleted', afterwards], ['gone', afterwards], ['expired', unordered]] as const) {
     const venue = await venueWithPlace();
-    if (older) await copy(venue, {hours: 30, size: older, result: 'verified'});
-    const id = await copy(venue, {hours: 6, size: newest, result});
+    if (older) await copy(venue, {hours: 30, ...older});
+    const id = await copy(venue, {hours: 6, ...newest});
     if (state === 'expired') await db.pool.query('UPDATE backup_points SET deleting=true,deleted_at=clock_timestamp() WHERE id=$1', [id]);
     else if (state !== 'kept') await ordered(id, state === 'gone');
     if (reasons.length) expected.push({venueId: venue.venueId, reasons});
@@ -689,7 +682,7 @@ for (const [name, older, newest, before, afterwards, unordered, result = 'verifi
   await pass();
   const byVenue = (a: {venueId: string}, b: {venueId: string}) => a.venueId < b.venueId ? -1 : 1;
   assert.deepEqual(await emails(), expected.length ? [expected.sort(byVenue)] : []);
-});
+}
 
 for (const result of ['verified', 'failed', undefined] as const) test(`deleting the only copy, ${result ?? 'not checked'}, is not a box that stopped; three days without another is`, async () => {
   const venue = await connectedPlace();

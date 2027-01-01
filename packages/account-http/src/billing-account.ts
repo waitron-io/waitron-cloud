@@ -6,7 +6,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import type {Context} from 'hono';
 import type {Pool,PoolClient} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
-import {trialReminderDates,addDays,nextRenewalAfter,BillingStore,BillingError,LifecycleStore,LifecycleError,lifecycleDownloadDeadline,requireConnectionProof,transaction,readBillingVenue,readBillingPrice,chargeTotals,readVenueHistory,effectiveVenueLevel,mayStartTrial,validateSpanishNif,type TrialView,type BillingLevel} from '@waitron-cloud/registration';
+import {taxNumberInUse,trialReminderDates,addDays,nextRenewalAfter,BillingStore,BillingError,LifecycleStore,LifecycleError,lifecycleDownloadDeadline,requireConnectionProof,transaction,readBillingVenue,readBillingPrice,chargeTotals,readVenueHistory,effectiveVenueLevel,mayStartTrial,validateSpanishNif,type TrialView,type BillingLevel} from '@waitron-cloud/registration';
 import {readAccountBody} from './request.ts';
 import {readSessionCookie} from './cookies.ts';
 import {AccountHttpError} from './errors.ts';
@@ -330,6 +330,7 @@ export async function billingAccountResponse(c:Context,options:{pool:Pool;origin
   if(schedule)return c.json(await transaction(pool,client=>scheduleBackupEnd(client,new LifecycleStore(pool),initial.accountId,token,proof.csrfToken,body.venueId!,body.trialEndsOn!)));
   if(saveTax||choose||changePlan){
    const save=(preparedId?:string)=>transaction(pool,async client=>{
+    if(saveTax)await client.query('SELECT id FROM cloud_accounts WHERE id=$1 FOR UPDATE',[initial.accountId]);
     let bill:FirstBill|{methodId:string;kind:'card'|'direct_debit';providerAccountId:string}|undefined;
     const session=await resolveSession(client,token,proof);if(session.accountId!==initial.accountId)denied();
     await verified(client,session.accountId);
@@ -364,6 +365,8 @@ export async function billingAccountResponse(c:Context,options:{pool:Pool;origin
      bill=result&&'methodId' in result?{...result,kind:selected.kind,providerAccountId:selected.provider_account_id}:result;
     }else{
      if(business.country_code==='ES'&&!validateSpanishNif(body.taxNumber!).valid)throw new AccountHttpError(400,'invalid_input');
+     if(await taxNumberInUse(client,session.accountId,venue.organisation_id,business.country_code,body.taxNumber!))
+      throw new AccountHttpError(409,'duplicate_tax_number');
      await client.query('UPDATE legal_businesses SET name=$1,billing_address=$2,tax_number=$3 WHERE id=$4 AND organisation_id=$5',
       [body.legalName,body.address,body.taxNumber,venue.legal_business_id,venue.organisation_id]);
     }
@@ -422,7 +425,7 @@ export async function billingAccountResponse(c:Context,options:{pool:Pool;origin
    return c.json({error:'conflict',...await read()},409);
   }
   if(error instanceof Error&&error.message==='permission_denied')denied();
-  if(error instanceof AccountHttpError&&error.status===409)return c.json({error:'conflict',...await read()},409);
+  if(error instanceof AccountHttpError&&error.message==='conflict')return c.json({error:'conflict',...await read()},409);
   throw error;
  }
 }

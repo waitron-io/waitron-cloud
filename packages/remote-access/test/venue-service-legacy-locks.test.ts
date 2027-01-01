@@ -19,6 +19,7 @@ async function fixture(){
   for(const [id,subnet] of [[source,85],[otherCell,86]] as const)await ordinary.createCell({id,country:'ES',provider:'aws',environment:'test',suffix:`enrol-${id}.example.test`,subnet,publicKey:peer(),endpoint:'gateway.example.test:51820'});
   const ids:string[]=[];
   for(const venue of f.venues){const id=(await f.pool.query('SELECT id FROM installations WHERE venue_id=$1 AND revoked_at IS NULL',[venue])).rows[0].id;ids.push(id);await ordinary.provision(id,source,peer());}
+  await f.pool.query('UPDATE venues SET organisation_id=$2,legal_business_id=$3 WHERE id=$1',[f.otherVenue,f.scope.organisationId,f.scope.legalBusinessId]);
   const otherId=(await f.pool.query('SELECT id FROM installations WHERE venue_id=$1 AND revoked_at IS NULL',[f.otherVenue])).rows[0].id;await ordinary.provision(otherId,otherCell,peer());
   await f.pool.query("UPDATE organisations SET service_plan='paid' WHERE id=$1",[f.scope.organisationId]);
   const key=generateKeyPairSync('ed25519'),gatewayId=randomUUID();await transaction(f.pool,c=>registerForwardReporter(c,{cellId:source,gatewayId,generation:1,publicKey:key.publicKey.export({type:'spki',format:'pem'}).toString()}));

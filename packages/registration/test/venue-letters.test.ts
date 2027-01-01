@@ -32,9 +32,11 @@ async function secondOrganisation():Promise<Account>{
   await db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner,can_register_venues,owner_since) VALUES($1,$2,true,true,clock_timestamp())',[owner.accountId,organisationId]);
   return {...owner,organisationId};
 }
-async function venue(name:string|null,kind:Kind,{taxNumber=taxId,country='ES',letters=null,by=owner}:{taxNumber?:string|null;country?:string;letters?:string|null;by?:Account}={}){
-  const legalBusinessId=randomUUID(),{key,publicKey}=newKey();
-  await db.pool.query("INSERT INTO legal_businesses(id,organisation_id,name,country_code,tax_number) VALUES($1,$2,'Sol SL',$3,$4)",[legalBusinessId,by.organisationId,country,taxNumber]);
+async function venue(name:string|null,kind:Kind,{taxNumber=taxId,country='ES',letters=null,by}:{taxNumber?:string|null;country?:string;letters?:string|null;by?:Account}={}){
+  by??=await secondOrganisation();
+  const {key,publicKey}=newKey();
+  const legalBusinessId=(await db.pool.query(`INSERT INTO legal_businesses(id,organisation_id,name,country_code,tax_number) VALUES($1,$2,'Sol SL',$3,$4)
+    ON CONFLICT(organisation_id) DO UPDATE SET country_code=$3,tax_number=$4 RETURNING id`,[randomUUID(),by.organisationId,country,taxNumber])).rows[0].id;
   const registration=new RegistrationStore(db.pool),binding={operationId:randomUUID(),installationKey:publicKey,venueId:'',environment:'test',organisationId:by.organisationId,legalBusinessId};
   await registration.start(binding);await registration.approveCloud(binding,by.accountId);await registration.approveLocal(binding,randomUUID());
   const box=await registration.complete(binding);
@@ -75,7 +77,7 @@ async function whileHeld(hold:(client:PoolClient)=>Promise<unknown>,start:()=>Pr
 
 before(async()=>{db=await database();store=new InstallationStore(db.pool,issuer,origin);other=new InstallationStore(db.secondPool,issuer,origin);});
 after(async()=>db?.close());
-beforeEach(async()=>{owner=await account();own=await venue('Own','preparation');});
+beforeEach(async()=>{owner=await account();own=await venue('Own','preparation',{by:owner});});
 
 test('a live venue with the same tax ID is listed, however it is spelled',async()=>{
   await venue('Bar A','live',{taxNumber:'b-1234 5674',letters:''});
