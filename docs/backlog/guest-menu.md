@@ -13,9 +13,8 @@ restored the original guest and staff links on the spare on 14 December, with ga
   early-reset refusal evidence still stands.
 - A late confirmation after the former box returns, on the same pair.
 - Whether one continuously held staff connection closes at an emergency takeover.
-- Planned moves for live venues are built, with backups and with access from outside on or off (A1818), but
-  proved only in local tests. `CLOUD_BOX_MOVES` is off. Rehearse on Test Cloud before turning it on.
-- Recovery at the same address in production after an emergency. The separate emergency switch defaults to off.
+- Planned and emergency moves for live venues are built, with backups and with access from outside on or off
+  (A1818), but proved only in local tests. `CLOUD_BOX_MOVES` is off. Rehearse on Test Cloud before turning it on.
 
 The production pilot switches default to off. Before switching on Spain's
 production menus, qualify the production box, worker and gateway together.

@@ -5342,15 +5342,16 @@ Cloud owner after a refusal or an outage.
 
 ## Emergency handover on Test Cloud
 
-Set `CLOUD_TEST_EMERGENCY_HANDOVER=1` for the paired rehearsal in test venue
+Live and preparation venues use the same requests when `CLOUD_BOX_MOVES=true`. It is off by default.
+On Test Cloud, set `CLOUD_TEST_EMERGENCY_HANDOVER=1` for the paired rehearsal in test venue
 mode. An authenticated `renew` can name one spare using Contract 0.2.96’s
 `encodeEmergencySpareRenewal`. Cloud saves both local node IDs and the spare’s
 local signing, Cloud signing and tunnel public keys. Each fresh naming renewal
 gives the spare 24 hours to take over and gives the current box its usual
 one-hour lease. Replaying a renewal leaves the deadline unchanged. A fresh
 renewal that omits the spare withdraws permission. So does Cloud revocation.
-Send the existing `{}` renewal body when the switch is off or in production.
-A renewal naming a spare in either setting receives `401 invalid_proof`.
+Send the existing `{}` renewal body when the switch is off.
+A renewal naming a spare then receives `401 invalid_proof`.
 
 After local emergency activation commits, POST to
 `/api/installations/emergency-handover` with the spare’s Cloud signature,
@@ -5359,11 +5360,14 @@ ID and an empty lease. Use `encodeEmergencyHandover` for the signed body and
 include the exact membership chart bytes as unpadded base64url. Cloud checks both
 signatures, the nominated identities and current service eligibility. A successful
 response has the same `{installationId,venueId,placement}` shape as a planned
-move. Renew and obtain a fresh staff certificate with the new installation ID.
+move. When access from outside is off, the box sends the same request and Cloud
+leaves `placement` out of the reply: `{installationId,venueId}`. Cloud also moves
+backup storage to the new installation, and warns its operator if that fails.
+Renew with the new installation ID and, with access on, obtain a fresh staff certificate.
 
 After a missing reply, retry with the same operation ID and chart and a fresh
 signature timestamp. Cloud returns the committed result while that replacement
-still owns the nominated tunnel route. A different operation or chart gets
+is still the venue's box and any tunnel route it has uses the nominated key. A different operation or chart gets
 `409 handover_not_moved` once the permission has been used. The spare can
 recover its installation ID after the venue’s trial expires. Access still
 follows the venue’s current service level. On `429`, wait for `Retry-After`.
@@ -5372,11 +5376,10 @@ The emergency request limit is 65,536 bytes, including JSON.
 The old box receives `403 {"error":"revoked","emergencyChart":"…"}` on its next
 authenticated lifecycle call, including a fresh renewal after its lease expires.
 It uses the signed chart to step down. Ordinary revocation returns only
-`{"error":"revoked"}`. In the default service plan mode, a replaced box whose venue is
-now live gets [`"wentLive":true`](#take-a-preparation-venue-live-in-local-checks) too.
+`{"error":"revoked"}`. In the default service plan mode, any other replaced box whose
+venue is now live gets [`"wentLive":true`](#take-a-preparation-venue-live-in-local-checks) too.
 A confirmed Live restore can also return `replacementChart` as described there.
-This emergency move remains limited to Test Cloud. A real venue's replacement box
-connects again with the [owner's approval](#pairing-version-3-and-managed-stream-version-2)
+While `CLOUD_BOX_MOVES` is off, a real venue's replacement box connects again with the [owner's approval](#pairing-version-3-and-managed-stream-version-2)
 and then keeps the same address. [D685 design](superpowers/plans/2026-12-03-d685-emergency-menu-handover.md)
 
 ## Online booking, version 1

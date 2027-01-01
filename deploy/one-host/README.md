@@ -625,9 +625,9 @@ When the practice box signs the request, you can skip portal approval and keep t
 
 ### Move Cloud to a restaurant's new box
 
-`CLOUD_BOX_MOVES=true` lets a restaurant's Cloud connection move to its new box after a planned change of box, without an owner's approval. Backups move with it. The menu address moves too if access from outside is on. Without the setting, Cloud refuses the request and an owner connects the new box. A box that takes over after an emergency always needs the owner.
+`CLOUD_BOX_MOVES=true` lets a restaurant's Cloud connection move to its new box after a planned change of box, or when its spare takes over from a dead main box, without an owner's approval. In an emergency, Cloud accepts only the spare the main box named in the last 24 hours. It does not check that the main box is dead. Backups move with it. The menu address moves too if access from outside is on. Without the setting, Cloud refuses both requests and an owner connects the new box.
 
-The setting is off by default and needs one gateway ID in `CLOUD_CUSTOMER_MENU_CELLS`. Get the owner's permission before you turn it on. Run one account server: it keeps each move's 15-second code in memory. To turn it on, add it to the `.env` file and run `compose up -d account`.
+The setting is off by default and needs one gateway ID in `CLOUD_CUSTOMER_MENU_CELLS`. Get the owner's permission before you turn it on. Run one account server: it keeps each planned move's 15-second code in memory. To turn it on, add it to the `.env` file and run `compose up -d account`.
 
 ### Change cell, turn the menu off or restore the database
 

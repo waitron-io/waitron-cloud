@@ -832,14 +832,14 @@ test('the account CLI accepts a signed go-live start only when the setting is tr
  }
 });
 
-test('the account CLI answers planned box moves only when the setting is true, and never emergency ones',{timeout:30000},async t=>{
+test('the account CLI answers planned and emergency box moves only when the setting is true',{timeout:30000},async t=>{
  const box=await guestMenuFixture(db,'production');
  const {production}=await productionCli(t);
  const settings={...production,CLOUD_CUSTOMER_MENU_CELLS:randomUUID(),
   CLOUD_INSTALLATION_ISSUER_KEY:generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')};
  const keys=generateKeyPairSync('ed25519'),body=JSON.stringify(['planned-handover-challenge',
   keys.publicKey.export({type:'spki',format:'der'}).toString('base64url')]);
- for(const [setting,status] of [[undefined,503],['false',503],['true',200]] as const){
+ for(const [setting,planned,emergency] of [[undefined,503,404],['false',503,404],['true',200,401]] as const){
   const running=cli({...settings,CLOUD_BOX_MOVES:setting});
   try{
    const port=await running.ready();
@@ -851,8 +851,9 @@ test('the account CLI answers planned box moves only when the setting is true, a
     req.on('error',reject);
     req.end(JSON.stringify({payload:payload.toString('base64url'),signature:sign(null,payload,keys.privateKey).toString('base64url')}));
    });
-   assert.equal(await post('planned-handover/challenge'),status,String(setting));
-   assert.equal(await post('emergency-handover'),404,String(setting));
+   assert.equal(await post('planned-handover/challenge'),planned,String(setting));
+   // The body is signed for the other action, so an emergency move that is on refuses it.
+   assert.equal(await post('emergency-handover'),emergency,String(setting));
   }finally{if(running.child.exitCode===null)await running.stop();}
  }
 });

@@ -53,6 +53,7 @@ try {
   const preparationGoLive=goLiveFlag==='true';
   const boxMovesFlag=process.env.CLOUD_BOX_MOVES??'false';
   if(!['true','false'].includes(boxMovesFlag)||boxMovesFlag==='true'&&!customerMenuCells)throw Error('box_moves_invalid');
+  const boxMoves=boxMovesFlag==='true';
   let tunnelProvision:TunnelProvisionOptions|undefined;
   if(customerMenuCells){
     if(process.env.NODE_ENV!=='production'||planMode!=='existing'||productionGuestMenuVenueId!==undefined||productionCellId!==undefined||
@@ -102,7 +103,7 @@ try {
     if (translation) await sweepTranslationJobs(pool);
     const addressLookup=addressLookupOptionsFromEnv(process.env);
     const exitRanges=await openExitStage(captures?stageRoot:undefined,process.env.CLOUD_EXIT_STAGE_LOCKED);
-    running = await startAccountServer({exitRanges,venueMailDnsSuffix:process.env.CLOUD_VENUE_MAIL_DNS_SUFFIX||undefined,operatorAccountId:process.env.CLOUD_OPERATOR_ACCOUNT_ID,localMetrics,planMode,allowances,billingAccount,billingMethods,addressLookup,staffCertificates,translation,productionGuestMenuVenueId,tunnelProvision,preparationGoLive,plannedHandover:boxMovesFlag==='true',captures:captures?.options,pool, outbox, config, factor, portalAssets, leaseIssuer, leaseTrust, passwordScreening, host: process.env.CLOUD_HTTP_HOST ?? '127.0.0.1', port: Number(portText)});
+    running = await startAccountServer({exitRanges,venueMailDnsSuffix:process.env.CLOUD_VENUE_MAIL_DNS_SUFFIX||undefined,operatorAccountId:process.env.CLOUD_OPERATOR_ACCOUNT_ID,localMetrics,planMode,allowances,billingAccount,billingMethods,addressLookup,staffCertificates,translation,productionGuestMenuVenueId,tunnelProvision,preparationGoLive,plannedHandover:boxMoves,emergencyHandover:boxMoves,captures:captures?.options,pool, outbox, config, factor, portalAssets, leaseIssuer, leaseTrust, passwordScreening, host: process.env.CLOUD_HTTP_HOST ?? '127.0.0.1', port: Number(portText)});
     const address = running.server.address();
     if (!address || typeof address === 'string') throw new Error();
     console.log(JSON.stringify({status: 'listening', port: address.port}));
