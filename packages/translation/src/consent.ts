@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {TranslationError,type TranslationErrorCode} from './errors.ts';
 function fail(code:TranslationErrorCode):never{throw new TranslationError(code);}
-export const translationConsentVersion='providers-2026-10-14';
+export const translationConsentVersion='providers-2027-01-01';
 export const translationProviders=['openai','anthropic','google'] as const;
 export interface ConsentView {venueId:string;consented:boolean;consentedAt:string|null}
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;

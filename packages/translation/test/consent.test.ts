@@ -27,7 +27,7 @@ test('consent counts only while its owner is a current, enabled, verified owner 
   ['UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1','UPDATE organisation_memberships SET is_owner=true WHERE account_id=$1'],
   ['UPDATE cloud_accounts SET disabled_at=clock_timestamp() WHERE id=$1','UPDATE cloud_accounts SET disabled_at=NULL WHERE id=$1'],
   ['UPDATE cloud_credentials SET email_verified_at=NULL WHERE account_id=$1','UPDATE cloud_credentials SET email_verified_at=clock_timestamp() WHERE account_id=$1'],
-  ["UPDATE translation_consents SET consent_version='providers-2026-01-01' WHERE account_id=$1 AND withdrawn_at IS NULL","UPDATE translation_consents SET consent_version='providers-2026-10-14' WHERE account_id=$1 AND withdrawn_at IS NULL"],
+  ["UPDATE translation_consents SET consent_version='providers-2026-10-14' WHERE account_id=$1 AND withdrawn_at IS NULL","UPDATE translation_consents SET consent_version='providers-2027-01-01' WHERE account_id=$1 AND withdrawn_at IS NULL"],
  ]){
   await agree();assert.equal(await has(),true);
   await db.pool.query(change!,[v.accountId]);assert.equal(await has(),false,change);
@@ -40,7 +40,7 @@ test('only an owner of the venue may agree, with the current version; any owner 
  const agreeAs=(accountId:string,consentVersion=translationConsentVersion,venueId=v.venueId)=>tx(c=>agreeConsent(c,accountId,{venueId,consentVersion}));
  await assert.rejects(agreeAs(member),code('forbidden'));
  await assert.rejects(agreeAs(other.accountId),code('forbidden'));
- await assert.rejects(agreeAs(v.accountId,'providers-2026-01-01'),code('invalid_request'));
+ await assert.rejects(agreeAs(v.accountId,'providers-2026-10-14'),code('invalid_request'));
  await assert.rejects(agreeAs(v.accountId,translationConsentVersion,'not-a-venue'),code('invalid_request'));
  assert.equal((await agreeAs(v.accountId)).consented,true);
  await db.pool.query('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1',[v.accountId]);

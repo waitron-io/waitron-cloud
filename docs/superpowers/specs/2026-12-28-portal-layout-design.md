@@ -35,6 +35,7 @@ document saying so, or if an action can be done with fewer checks than today.
 ## Rules the owner set
 
 - Say **venue** («local»), never "restaurant".
+  Exception (1 January 2027, D848). The menu translation paragraph says “your restaurant” («tu restaurante»).
 - A venue belongs to a business. An account can have several of each. Most have one of each, so one of
   each must feel simple.
 - On a venue, the order is always: connection, remote access, live backup, backups.

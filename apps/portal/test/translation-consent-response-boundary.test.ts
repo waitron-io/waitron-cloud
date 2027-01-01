@@ -91,7 +91,7 @@ for (const operation of operations) {
       if (operation === 'agree' || operation === 'withdraw') {
         assert.equal(request.method, 'POST');
         assert.deepEqual(JSON.parse(String(request.body)), operation === 'agree'
-          ? {venueId: first, choice: 'agree', consentVersion: 'providers-2026-10-14'}
+          ? {venueId: first, choice: 'agree', consentVersion: 'providers-2027-01-01'}
           : {venueId: second, choice: 'withdraw'});
         assert.equal(new Headers(request.headers).get('X-CSRF-Token'), 'consent-proof');
       } else {

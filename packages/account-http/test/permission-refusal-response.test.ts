@@ -53,7 +53,7 @@ for(const path of ['backups/list','diagnostics/read','diagnostics/read-final','r
       outbox:new EmailOutbox({activeKeyId:'test',keys:{test:'ab'.repeat(32)}}),
       config:{portalOrigin:'https://cloud.example.test',production:true,rateKey:'cd'.repeat(32),trustedProxyIps:[]},
       factor:{keys:null,policy:null},pairingCodeKeys:null,recoveryCodeKeys:null});
-    const body=path==='translation-consent'?{venueId:id,choice:'agree',consentVersion:'providers-2026-10-14'}:path==='backups/list'?{venueId:id}:path==='remote-access/dns'?{installationId:id,kind:'staff',hostname:'staff.example.test'}:{installationId:id};
+    const body=path==='translation-consent'?{venueId:id,choice:'agree',consentVersion:'providers-2027-01-01'}:path==='backups/list'?{venueId:id}:path==='remote-access/dns'?{installationId:id,kind:'staff',hostname:'staff.example.test'}:{installationId:id};
     const response=await app.request('https://cloud.example.test/api/account/'+path.replace('-final',''),{method:'POST',headers:{origin:'https://cloud.example.test','content-type':'application/json',cookie:'__Host-cloud_session='+token,'x-csrf-token':csrf},body:JSON.stringify(body)},{incoming:{socket:{remoteAddress:'192.0.2.10'}}});
     assert.equal(response.status,403);assert.deepEqual(await response.json(),{error:path==='remote-access/dns'?'forbidden':'permission_denied'});
     assert(queries.includes(path==='remote-access/dns'?'COMMIT':'ROLLBACK'));assert.equal(queries.some(sql=>/^INSERT|^UPDATE|^DELETE/.test(sql)),false);

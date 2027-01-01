@@ -2583,7 +2583,7 @@ curl "$CLOUD_ORIGIN/api/account/translation-consent" \
   --cookie "__Host-cloud_session=$SESSION_TOKEN" \
   -H "Origin: $CLOUD_ORIGIN" -H "X-CSRF-Token: $CSRF_TOKEN" \
   -H 'Content-Type: application/json' \
-  --data '{"venueId":"11111111-1111-4111-8111-111111111111","choice":"agree","consentVersion":"providers-2026-10-14"}'
+  --data '{"venueId":"11111111-1111-4111-8111-111111111111","choice":"agree","consentVersion":"providers-2027-01-01"}'
 ```
 
 The reply lists every venue you currently own, including venues without an installation:
@@ -2596,7 +2596,7 @@ Use your venue's id in the example. To withdraw, send
 `{"venueId":"11111111-1111-4111-8111-111111111111","choice":"withdraw"}` without a
 consent version. The reply has `consented:false` and `consentedAt:null`; the stored
 agreement remains in history. Only a current, enabled, email-verified owner can
-agree or withdraw. Unknown fields, another provider version and a version attached
+agree or withdraw. Unknown fields, another consent version and a version attached
 to withdrawal return 400 `invalid_input`. A different organisation's venue returns
 403 `forbidden`.
 
@@ -2614,7 +2614,7 @@ routes are switched off; recording consent does not enable them.
 | 400 | `invalid_request` | A job field, or a status, collect or release signed body, breaks a rule above. | `cloud.request_invalid` |
 | 400, 415 | `invalid_input` (existing) | The outer request is not a JSON object (400) or not sent as `application/json` (415). | `cloud.request_invalid` |
 | 401 | `invalid_proof` (existing) | The envelope, proof or lease is invalid, including a submit whose `body` does not match `jobSha256` or `jobBytes`. | `cloud.unavailable` |
-| 403 | `translation_consent_required` | The venue's account owner has not agreed to the named language-model providers. | `content.suggestion_consent_required` |
+| 403 | `translation_consent_required` | The venue's account owner has not allowed menu translation in the portal, or allowed it under an earlier consent version. | `content.suggestion_consent_required` |
 | 403 | `revoked`, `permission_denied` (existing) | The installation is revoked, or `content_translation` is not `ready` for it. | `cloud.unavailable` |
 | 403 | `forbidden` (existing) | The request carries a browser Origin header. | `cloud.unavailable` |
 | 404 | `translation_job_not_found` | Another installation's job, or an unknown ID. | `content.suggestion_expired` |

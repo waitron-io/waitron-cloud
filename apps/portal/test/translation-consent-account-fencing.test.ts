@@ -97,7 +97,7 @@ for (const action of ['load', 'agree', 'withdraw'] as const) {
           assert.deepEqual(requests.map(({path, body}) => ({path, body})), [
             {path: '/translation-consent', body: undefined},
             {path: '/translation-consent', body: action === 'load' ? undefined : action === 'agree'
-              ? {venueId: oldVenue, choice: 'agree', consentVersion: 'providers-2026-10-14'}
+              ? {venueId: oldVenue, choice: 'agree', consentVersion: 'providers-2027-01-01'}
               : {venueId: oldVenue, choice: 'withdraw'}},
             {path: '/translation-consent', body: undefined},
             {path: '/translation-consent', body: {venueId: currentVenue, choice: 'withdraw'}},

@@ -26,7 +26,7 @@ test('listing one venue does not read unrelated active consent rows',async t=>{
    UNION ALL SELECT gen_random_uuid(),$2,$3,'test' FROM generate_series(1,$1/2)`,
    [scaleRows,foreign.organisationId,foreign.legalBusinessId,foreign.accountId]);
   await db.pool.query(`INSERT INTO translation_consents(id,venue_id,organisation_id,account_id,consent_version,providers)
-   SELECT gen_random_uuid(),id,organisation_id,$2,'providers-2026-10-14',ARRAY['openai','anthropic','google'] FROM venues WHERE organisation_id<>$1`,[viewer.organisationId,foreign.accountId]);
+   SELECT gen_random_uuid(),id,organisation_id,$2,'providers-2027-01-01',ARRAY['openai','anthropic','google'] FROM venues WHERE organisation_id<>$1`,[viewer.organisationId,foreign.accountId]);
   await db.pool.query('ANALYZE venues; ANALYZE translation_consents; ANALYZE organisation_memberships; ANALYZE cloud_accounts; ANALYZE cloud_credentials');
   const query=await captureQuery(db.pool,()=>transaction(db.pool,async c=>{
    const rows=await listConsents(c,viewer.accountId);

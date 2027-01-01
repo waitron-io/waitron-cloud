@@ -47,10 +47,12 @@ Remaining work:
   (offline preparation is built) and the other kinds of name, including image names, set-menu
   wording and Voids and comps reasons. Check whether the menu placeholder rule leaves valid
   names blank. The external grading bridge is unqualified. Run no real-key trials in autonomous
-  work. The consent wording awaits the owner.
+  work. The portal explains automatic translation of customer-facing names and
+  descriptions, typo correction and suggestions. The [draft notice](../cloud-processing-annexes.md)
+  still needs review by the privacy adviser.
 - **Commercial and production gates.** Pricing, billing and the replacement monthly allowance
   are required before the first live venue. Provider processing/residency and retention
-  decisions, consent wording, production key custody and deployment remain open. Suggestions
+  decisions, the privacy notice, production key custody and deployment remain open. Suggestions
   still require a person to save them before diners see a change. Design approval enables none
   of these production capabilities.
 

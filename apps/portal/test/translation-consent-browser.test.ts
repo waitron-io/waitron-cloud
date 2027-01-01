@@ -66,7 +66,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   record('manual retry replied');holdActivity=false;releaseActivity();
   await section.getByRole('button',{name:allow,exact:true}).waitFor();
   assert.equal(new URL(page.url()).pathname,'/account/venues/'+installed.venueId+'/translation');
-  const help=await section.innerText();for(const provider of ['OpenAI','Anthropic','Google'])assert.ok(help.includes(provider));assert.ok(help.includes('24'));
+  assert.equal((await section.innerText()).replace(/\s+/g,' ').trim(),c.translationConsentDescription+' '+allow);
   await page.evaluate(axe.source);assert.deepEqual(await page.evaluate(async()=> (await window.axe.run(document)).violations),[]);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   if(process.env.TRANSLATION_PORTAL_RECEIPT_DIR){await mkdir(process.env.TRANSLATION_PORTAL_RECEIPT_DIR,{recursive:true});await page.screenshot({path:process.env.TRANSLATION_PORTAL_RECEIPT_DIR+`/${locale}-${theme}-${width}.png`,fullPage:true});await section.screenshot({path:process.env.TRANSLATION_PORTAL_RECEIPT_DIR+`/${locale}-${theme}-${width}-control.png`});}
@@ -74,7 +74,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await section.getByRole('button',{name:allow,exact:true}).click();await entered;
   assert.equal(await section.getByRole('button',{name:allow,exact:true}).isEnabled(),false);releaseWrite();
   await section.getByText(allowed,{exact:true}).waitFor();
-  const saved=(await f.db.pool.query('SELECT venue_id,consent_version,withdrawn_at FROM translation_consents')).rows[0];assert.equal(saved.venue_id,installed.venueId);assert.equal(saved.consent_version,'providers-2026-10-14');assert.equal(saved.withdrawn_at,null);
+  const saved=(await f.db.pool.query('SELECT venue_id,consent_version,withdrawn_at FROM translation_consents')).rows[0];assert.equal(saved.venue_id,installed.venueId);assert.equal(saved.consent_version,'providers-2027-01-01');assert.equal(saved.withdrawn_at,null);
   trace!.stage('reload saved consent');await page.reload();await section.getByRole('button',{name:stop,exact:true}).waitFor();
   f.loseAccountReply('/translation-consent','body');await section.getByRole('button',{name:stop,exact:true}).click();
   await section.getByText(locale==='en'?'We could not confirm your choice.':'No hemos podido confirmar tu elección.',{exact:true}).waitFor();

@@ -394,6 +394,7 @@ order. Remote access matters most because Waitron's customer-facing features wai
    venue is recovered, how much data a failure can lose, and uptime. The terms must also
    carry the content rules the EU Digital Services Act requires
    ([D731](#eu-digital-services-act-duties-d731)).
+   Ask the privacy adviser to review the [draft menu translation notice](cloud-processing-annexes.md) against the [retention rules](../packages/translation/README.md#spending-and-retained-text). Check how to explain that each agreement records all three possible providers even though the page names none.
 6. **Support and the operator console.** The owner approved the
    [D609 design](superpowers/specs/2026-11-07-cloud-operator-console-support-design.md) on 8 November 2026.
    Sending reports, voting and anonymous comments work in local rehearsals.
@@ -427,7 +428,7 @@ final-write handover and automatic appliance setup remain open; see the
 ## Translate all: approved design, implementation still open
 
 Before using [version 2 jobs](waitron-integration-contract.md#translate-all-version-1),
-update consent for descriptions and single items, connect Waitron and run the owner's
+connect Waitron and run the owner's
 quality and cost trial for descriptions, repeats and main-language improvements.
 
 Keep translation off until the remaining Cloud, joint Waitron and release checks,
@@ -636,6 +637,3 @@ needs separate future approval. [Each item and its limits](backlog/from-waitron.
 Most rows of the [refusal audit](refusal-self-service-audit.md) are delivered, and it records their limits. The
 [points still open](backlog/refusals.md) (R5, R8, R9, R10 and R11) are separate small changes with tests first.
 Authentication, recovery, tenant permissions and fiscal changes keep their full review and owner gates.
-
-**"Server" in English (D780).** The menu translation consent still says "your server" where Waitron says "box"
-(`translationConsentHelp` in `apps/portal/src/locale.ts`). The Spanish keeps «servidor».

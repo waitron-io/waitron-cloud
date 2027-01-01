@@ -29,6 +29,8 @@ Read-only preflight found an old dashboard bundle in that main checkout: `dist/a
 
 ## Set up through genuine routes
 
+Update (1 January 2027, D848). For step 3 use the [current consent version](../../waitron-integration-contract.md#consent). The October version is no longer accepted.
+
 Use a fresh Cloud fixture/schema, account, browser context and temporary Waitron root for each case. This also keeps each case within the unchanged 30 translation requests per installation and 60 per address per minute. Do not clear rate-limit tables or turn guards off.
 
 1. Follow the pairing script's synthetic `SignupStore` setup and verification outbox handling for the Cloud account. Sign in through the real Cloud login screen. On Waitron, `POST /management-api/session` with `{email:"owner@example.test",password:"Local integration password"}` and the local `Origin` creates the real manager cookie. Use that same browser context's request client throughout.

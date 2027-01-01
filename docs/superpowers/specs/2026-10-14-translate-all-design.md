@@ -275,6 +275,11 @@ Both prompts, as tested, are in the appendix. The prompt text lives only in this
 
 ## Providers and consent
 
+Update (1 January 2027, D848). The portal explains translation, corrections and suggestions.
+Provider names and deletion details move to the [draft privacy notice](../../cloud-processing-annexes.md).
+The list stored with an agreement records possible providers. It no longer describes what
+the owner saw. Do not rely on the provider-change conclusion below.
+
 The data-protection documents and the consent name **three possible language-model providers:
 OpenAI, Anthropic and Google** (owner, 2026-10-14). The service uses OpenAI today. Naming all three
 means a comparison test, or a later change of provider, needs no new consent. Each job records the
@@ -282,6 +287,9 @@ provider and model that served it.
 
 - **The data sent** is internal names, customer-facing names and categories. Menus do not normally
   hold personal data, but staff can type anything into an internal name.
+  Update (31 December 2026) — Saved cancellation and discount reasons can also travel
+  with a job. [Version 2 jobs](../../waitron-integration-contract.md#translate-all-version-1)
+  can also include menu descriptions and can request a translation for a single item.
 - **The three providers join** the open data-protection decisions in `docs/launch-evidence.md`.
 - **Each provider's own terms** on training, retention and where data is processed are quoted from
   its own published pages, with the date read, before that provider serves a job. Only OpenAI's are
