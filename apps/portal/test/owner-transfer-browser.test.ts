@@ -32,6 +32,9 @@ test('existing-account handover completes in both languages, themes and widths',
    page.on('request',request=>{if(request.url().endsWith('/owner-transfers/create'))sent.push(request.url());});
    const copy=translations[locale];
    const transfer=page.getByRole('button',{name:copy.transferOne,exact:true});
+   await transfer.waitFor();
+   assert.equal(await page.locator('wt-card').filter({hasText:copy.businessTaxNumber}).locator('#transfer-business').count(),1);
+   assert.equal(await page.locator('#account-businesses > .snapshot-actions #add-business').count(),1);
    await transfer.click();
    await address.waitFor();
    assert.equal(await page.locator('select[name=ownerTransferOrganisation]').count(),0);

@@ -140,7 +140,7 @@ button:disabled { cursor: default; opacity: .6; }
 #operator-venue-search wt-button { justify-self: start; }
 #account-businesses .business-choice :is(wt-input, dl) { margin: 0; }
 #account-businesses > .snapshot-actions { margin: 0; }
-#account-businesses > .snapshot-actions:not(:has(wt-button)) { display: none; }
+#account-businesses wt-card > .snapshot-actions:not(:has(wt-button)) { display: none; }
 .business-list .fact-label { color: inherit; font-size: 1rem; font-weight: 600; }
 .business-list .fact-value { color: var(--wt-color-text-muted); font-size: .875rem; font-weight: 400; }
 .account-settings:not([full-screen])::part(dialog) { height: fit-content; }
@@ -487,7 +487,7 @@ section > wt-form-actions.in-place { --wt-form-actions-surface: transparent; }
 .venue-step > .tap-link:first-child { margin-block-start: calc(-1 * var(--wt-space-2)); }
 .venue-step > :first-child { font-size: 1rem; font-weight: 600; }
 .venue-step > :last-child:not(.tap-link) { margin-block-end: 0; }
-.venue-step > .snapshot-actions { display: flex; margin-block: var(--wt-space-3) 0; }
+#account-businesses wt-card > .snapshot-actions, .venue-step > .snapshot-actions { display: flex; margin-block: var(--wt-space-3) 0; }
 .steps { margin: 0; padding-inline-start: 1.5rem; }
 .steps li + li { margin-block-start: .75rem; }
 .steps li::marker { color: var(--wt-color-primary); font-weight: 600; }

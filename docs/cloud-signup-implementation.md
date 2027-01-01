@@ -84,7 +84,8 @@ business. If you have more than one business, open **Businesses** and choose
 one from the list.
 
 You can register a business before you connect a venue. Choose **Add business**
-and enter its legal name and tax ID. The window shows the country this Cloud serves.
+on the **Businesses** list or, if you have one business, below its cards.
+Enter its legal name and tax ID. The window shows the country this Cloud serves.
 
 Each business stands alone. If you have two businesses and transfer one,
 you keep the other and its venues.
@@ -97,7 +98,8 @@ and no tax ID, enter its existing legal name and its tax ID to fill the gap.
 ## Hand over an existing business
 
 When someone else takes over your business, open **Business**. If you see
-**Businesses**, choose the business from the list. Choose **Transfer business**.
+**Businesses**, choose the business from the list. Choose **Transfer business**
+under its tax ID.
 
 Enter the recipient’s email and press **Continue**. Check the address, the
 business and its venues in the window. You lose access to them when

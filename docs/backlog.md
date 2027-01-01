@@ -188,7 +188,9 @@ Choose **Business** or **Businesses** in the menu. Open **Account settings** fro
 The [Business page test](../apps/portal/test/account-pages-browser.test.ts) checks that you see the
 selected business’s tax number and venue link after a reload. An unknown ID opens the list.
 The same test checks that closing **Add business** discards your entries and Enter saves them.
-Open the business you want to hand over and choose **Transfer business**.
+With several businesses, you add another from the **Businesses** list. With one, you use
+**Add business** below its cards.
+Open the business you want to hand over and choose **Transfer business** under its tax ID.
 You see its name and venues before you confirm. Your other businesses stay with you. Both transfer windows explain that
 acceptance clears venue email settings and removes the payment method and the choice of paid plan.
 You can check the deadline of an offer you sent and cancel it on **Business** or **Businesses**.

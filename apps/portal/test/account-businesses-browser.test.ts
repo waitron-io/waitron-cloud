@@ -52,10 +52,17 @@ test('Account owners can register a business without a shared name', async t => 
           await panel.getByRole('link', {name: 'Second SL'}).click();
           panel = page.getByRole('region', {name:'Second SL',exact:true});
           await panel.getByText('ES-0123', {exact: true}).waitFor();
+          assert.deepEqual(await panel.locator('wt-card').first().locator('.fact-label').allTextContents(), [c.tax]);
+          await panel.locator('#transfer-business').waitFor();
+          assert.equal(await panel.locator('wt-card').filter({hasText: 'ES-0123'}).locator('#transfer-business').count(), 1);
+          assert.equal(await panel.getByRole('button', {name: c.register, exact: true}).count(), 0);
+          await page.getByRole('link', {name: c.section, exact: true}).first().click();
+          panel = page.getByRole('region', {name: c.section, exact:true});
+          await panel.getByRole('link', {name: 'Second SL'}).waitFor();
+          assert.equal(await panel.locator('#transfer-business').count(), 0);
           const open = panel.getByRole('button', {name: c.register, exact: true});
           await open.click();
           await page.getByRole('dialog', {name: c.register}).waitFor();
-          assert.deepEqual(await panel.locator('wt-card').first().locator('.fact-label').allTextContents(), [c.tax]);
           const registration = panel.getByRole('form', {name: c.register});
           const add = registration.getByRole('button', {name: c.register, exact: true});
           assert.equal(await registration.locator('wt-button[variant=primary]').count(), 1);
@@ -119,6 +126,7 @@ test('Account owners can register a business without a shared name', async t => 
             assert.equal(writes, 5);
             assert.equal(await registration.locator('[name="organisationId"]').count(), 0);
             await page.keyboard.press('Escape');
+            await panel.getByRole('link', {name: 'Second SL'}).click();
             await page.getByRole('button', {name: 'Transfer business'}).click();
             await page.getByLabel('Recipient email*', {exact: true}).fill('recipient@example.test');
             await page.getByRole('button', {name: 'Continue', exact: true}).click();
@@ -126,6 +134,7 @@ test('Account owners can register a business without a shared name', async t => 
             await names.filter({hasText: 'Second SL'}).waitFor();
             assert.deepEqual(await names.allTextContents(), ['Second SL']);
             await page.keyboard.press('Escape');
+            panel = page.getByRole('region', {name:'Second SL',exact:true});
           }
           if (await registration.count()) await page.keyboard.press('Escape');
           await panel.getByRole('dialog').waitFor({state:'hidden'});
