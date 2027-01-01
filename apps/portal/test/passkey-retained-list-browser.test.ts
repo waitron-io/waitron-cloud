@@ -1,3 +1,4 @@
+import {layoutPair} from './layout.ts';
 import {windowButton} from './action-window-button.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import assert from 'node:assert/strict';
@@ -53,8 +54,7 @@ test('the passkey list shows provider names and numbers unnamed keys in list ord
     }
     assert.match(await rows.first().innerText(), /Último uso Hoy 10:05/);
     await page.setViewportSize({width: 390, height: 844});
-    const name = await rows.last().locator('strong').boundingBox();
-    const remove = await buttons.last().boundingBox();
+    const [name, remove] = await layoutPair(rows.last().locator('strong'), buttons.last());
     assert.ok(name && remove && remove.x >= name.x + name.width && remove.x + remove.width <= 390);
     await page.evaluate(() => {document.documentElement.style.fontSize = '200%';});
     const add = await page.getByRole('button', {name: translations.es.passkeyAdd, exact: true}).boundingBox();
