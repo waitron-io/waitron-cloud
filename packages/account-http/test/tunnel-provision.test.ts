@@ -11,6 +11,8 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {test} from 'node:test';
 import type {HttpBindings} from '@hono/node-server';
 import {BillingStore,createLeaseIssuer,encodeMachine,insertVenueInstallation,InstallationStore,OrganisationPlanStore,RegistrationStore,transaction,type PlanMode} from '@waitron-cloud/registration';
+import {BackupCatalogue} from '@waitron-cloud/backups/catalogue';
+import {BackupKeyVault} from '@waitron-cloud/backups/keys';
 import {event} from '../../registration/test/fixtures/venue-service.ts';
 import {fillCell,startGuestMenuTrial} from '../../remote-access/test/fixtures/guest-menu.ts';
 import {createPublicGate,type PublicGateRoute} from '../../remote-access/src/public-gate.ts';
@@ -40,8 +42,8 @@ async function fixture(planMode:PlanMode='existing'){
  }catch(error){await db.close();throw error;}
 }
 type Fixture=Awaited<ReturnType<typeof fixture>>;
-function plannedHandover(f:Fixture){
- const options={...f.options,plannedHandover:true,config:{...f.options.config,production:false}};
+function plannedHandover(f:Fixture,settings:Partial<Parameters<typeof createAccountApp>[0]>={}){
+ const options={...f.options,plannedHandover:true,config:{...f.options.config,production:false},...settings};
  const app=createAccountApp(options);
  const successor=generateKeyPairSync('ed25519'),successorKey=successor.publicKey.export({type:'spki',format:'der'}).toString('base64url');
  const tunnelKey=peer(),handoverId=randomUUID(),nodeId=randomUUID();
@@ -206,6 +208,78 @@ test('a signed planned move restores the same guest menu URL after the old box s
  const installations=new InstallationStore(f.db.pool,f.issuer,origin);
  await assert.rejects(installations.execute('renew',f.v.proof('renew')), {code:'revoked'});
 });
+async function backedUp(f:Fixture){
+ const vault=new BackupKeyVault(randomBytes(32));
+ await new BackupCatalogue(f.db.pool,vault,{} as never,'existing',undefined,true)
+  .provision(f.v.installationId,{endpoint:'https://s3.example.test',bucket:'venue-copies',region:'eu-west-3'});
+ return {captures:{vault,objects:{},authority:{}} as never,
+  owner:async()=>(await f.db.pool.query('SELECT installation_id FROM backup_locations WHERE venue_id=$1',[f.v.venueId])).rows[0].installation_id};
+}
+async function liveVenue(f:Fixture){
+ const cell={...f.cell,id:randomUUID(),environment:'production',subnet:18,suffix:'menus.example.test',publicKey:peer()};
+ await f.store.createCell(cell);
+ await f.db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[f.v.venueId]);
+ const backups=await backedUp(f);
+ const settings={config:f.options.config,captures:backups.captures,tunnelProvision:{mode:'customer' as const,cells:{cellId:cell.id}}};
+ return {cell,backups,settings};
+}
+
+for(const access of [true,false])test(`a planned move takes a live venue's backups to the new box with outside access ${access?'on':'off'}`,async t=>{
+ const f=await fixture();t.after(()=>f.db.close());
+ const {cell,backups,settings}=await liveVenue(f);
+ const original=access?await f.store.provision(f.v.installationId,cell.id,f.key):undefined;
+ // The box keeps the assigned staff name while the portal shows the owner's own.
+ await f.db.pool.query("UPDATE remote_hostnames SET hostname='staff.cafe.example.test' WHERE kind='staff'");
+ const h=plannedHandover(f,settings),challenge=await h.challenge();
+ assert.equal(challenge.status,200,await challenge.clone().text());
+ const {nonce}=await challenge.json();
+ assert.equal((await h.submit(nonce,createAccountApp({...h.options,plannedHandover:false}))).status,503);
+ const response=await h.submit(nonce);
+ assert.equal(response.status,200,await response.clone().text());
+ const moved=await response.json();
+ assert.notEqual(moved.installationId,f.v.installationId);
+ assert.deepEqual(moved,{installationId:moved.installationId,venueId:f.v.venueId,
+  ...(original&&{placement:{...original,installationId:moved.installationId,peerPublicKey:h.tunnelKey}})});
+ assert.equal(await backups.owner(),moved.installationId);
+ const {rows}=await f.db.pool.query('SELECT installation_id FROM remote_placements');
+ assert.deepEqual(rows,access?[{installation_id:moved.installationId}]:[]);
+ const repeat=await h.submit(nonce,createAccountApp({...h.options,pool:f.db.secondPool}));
+ assert.equal(repeat.status,200,await repeat.clone().text());
+ assert.deepEqual(await repeat.json(),moved);
+});
+
+test('a planned move and an owner approving the same live box at once both finish',async t=>{
+ const f=await fixture();t.after(()=>f.db.close());
+ const {cell,backups,settings}=await liveVenue(f);
+ await f.store.provision(f.v.installationId,cell.id,f.key);
+ const h=plannedHandover(f,settings),challenge=await h.challenge();
+ assert.equal(challenge.status,200,await challenge.clone().text());
+ const {nonce}=await challenge.json();
+ const binding={operationId:randomUUID(),installationKey:f.v.installationKey,venueId:f.v.venueId,environment:'production',
+  organisationId:f.v.organisationId,legalBusinessId:f.v.legalBusinessId},registrations=new RegistrationStore(f.db.pool);
+ await registrations.start(binding);await registrations.approveCloud(binding,f.v.accountId);await registrations.approveLocal(binding,randomUUID());
+ const holder=await f.db.secondPool.connect();
+ try{
+  await holder.query('BEGIN');await holder.query('SELECT id FROM venues WHERE id=$1 FOR NO KEY UPDATE',[f.v.venueId]);
+  const pid=(await holder.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+  const approval=registrations.complete(binding);void approval.catch(()=>{});
+  const approving=await blocked(f,pid);
+  const move=h.submit(nonce);await blocked(f,approving);
+  await holder.query('COMMIT');
+  const [approved,response]=await Promise.all([approval,move]);
+  assert.equal(approved.installationId,f.v.installationId);
+  assert.equal(response.status,200,await response.clone().text());
+  assert.equal(await backups.owner(),(await response.json()).installationId);
+ }finally{await holder.query('ROLLBACK');holder.release();}
+});
+test('a planned move takes the backups along in test venue mode too',async t=>{
+ const f=await fixture('test-venue-levels');t.after(()=>f.db.close());
+ await startGuestMenuTrial(f.db.pool,f.v);await f.store.provision(f.v.installationId,f.cellId,f.key);
+ const backups=await backedUp(f),h=plannedHandover(f,{captures:backups.captures});
+ const challenge=await h.challenge();assert.equal(challenge.status,200,await challenge.clone().text());
+ const moved=await h.submit((await challenge.json()).nonce);assert.equal(moved.status,200,await moved.clone().text());
+ assert.equal(await backups.owner(),(await moved.json()).installationId);
+});
 test('a planned move refuses the wrong venue, signer or nonce and leaves the original placement intact',async()=>{
  const f=await fixture('test-venue-levels');try{
   await startGuestMenuTrial(f.db.pool,f.v);
@@ -247,12 +321,17 @@ test('a planned handover challenge waits when the source challenge allowance is 
 });
 test('a planned move cannot revive access that was stopped after the challenge',async()=>{
  const f=await fixture('test-venue-levels');try{
-  await startGuestMenuTrial(f.db.pool,f.v);await f.store.provision(f.v.installationId,f.cellId,f.key);
+  await startGuestMenuTrial(f.db.pool,f.v);const original=await f.store.provision(f.v.installationId,f.cellId,f.key);
   const h=plannedHandover(f),challenge=await h.challenge();assert.equal(challenge.status,200,await challenge.clone().text());
   await f.db.pool.query("UPDATE installation_services SET state='unconfigured' WHERE installation_id=$1 AND service='remote_access'",[f.v.installationId]);
-  const denied=await h.submit((await challenge.json()).nonce);assert.equal(denied.status,403,await denied.clone().text());
+  const response=await h.submit((await challenge.json()).nonce);assert.equal(response.status,200,await response.clone().text());
+  const moved=await response.json();assert.notEqual(moved.installationId,f.v.installationId);
+  assert.deepEqual(moved,{installationId:moved.installationId,venueId:f.v.venueId});
   assert.deepEqual((await f.store.manifest(f.cellId,Date.now())).routes,[]);
-  assert.equal((await f.db.pool.query('SELECT count(*)::int AS n FROM installations')).rows[0].n,1);
+  assert.deepEqual((await f.db.pool.query("SELECT state,configuration FROM installation_services WHERE installation_id=$1 AND service='remote_access'",[moved.installationId])).rows,
+   [{state:'unconfigured',configuration:{}}]);
+  assert.deepEqual((await f.db.pool.query('SELECT id FROM installations WHERE revoked_at IS NULL')).rows,[{id:moved.installationId}]);
+  assert.equal((await f.store.provision(moved.installationId,f.cellId,h.tunnelKey)).publicHostname,original.publicHostname);
  }finally{await f.db.close();}
 });
 test('a planned move refuses while the source has a staged cell move',async()=>{

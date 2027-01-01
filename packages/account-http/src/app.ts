@@ -127,7 +127,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
     ? {demo: config.demoPairing, preparation: config.preparationPairing} : undefined);
   validateProductionGuestMenu(options.productionGuestMenuVenueId,config.production,options.planMode,options.liveGuestMenu);
   if(options.liveGuestMenu&&(config.production||options.planMode!=='test-venue-levels'))throw Error('live_guest_menu.test_mode_required');
-  if(options.plannedHandover&&(config.production||options.planMode!=='test-venue-levels'||!options.leaseIssuer))throw Error('planned_handover.test_mode_required');
+  if(options.plannedHandover&&!options.leaseIssuer)throw Error('planned_handover.installation_issuer_required');
   if(options.emergencyHandover&&(config.production||options.planMode!=='test-venue-levels'||!options.leaseIssuer))throw Error('emergency_handover.test_mode_required');
   const billingAccount=validateBillingAccountOptions(options.billingAccount,options.planMode??'existing');
   const billingMethods=validateBillingMethodsOptions(options.billingMethods,options.planMode??'existing',billingAccount);
@@ -217,7 +217,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
    (cap,venueId)=>warnAboutAddressCap(pool,limiter,outbox,operatorAccountId,cap,venueId,operatorVenues)):undefined;
   const tunnelProvision=options.tunnelProvision&&options.leaseIssuer?new TunnelProvisionMachine(pool,options.leaseIssuer,config.portalOrigin,options.tunnelProvision,options.leaseTrust,options.planMode):undefined;
   const customerGuestMenu=options.tunnelProvision?.mode==='customer';
-  const plannedHandover=options.plannedHandover?new PlannedHandover(pool,config.portalOrigin):undefined;
+  const plannedHandover=options.plannedHandover?new PlannedHandover(pool,config.portalOrigin,{planMode:options.planMode??'existing',customerGuestMenu,reconnect}):undefined;
   const signup = new SignupStore(pool, outbox, options.passwordScreening); const recovery = new PasswordRecoveryStore(pool, outbox, options.passwordScreening);
   const passkeys = new PasskeyStore(pool, {rpName: 'Waitron Cloud', rpId: origin.hostname, origin: config.portalOrigin}, options.passkeyAdapter,outbox);
   const ownerRecovery=options.leaseIssuer&&config.countryCode?new OwnerRecoveryStore(pool,outbox,{origin:config.portalOrigin,countryCode:config.countryCode,issuer:options.leaseIssuer,trusted:options.leaseTrust,screening:options.passwordScreening,operatorAccountId}):undefined;
