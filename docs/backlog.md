@@ -7,6 +7,7 @@ The [controller guide](../deploy/disposable-tests/README.md) owns its behaviour 
 approval and the accepted public-repository limits.
 
 **Open:** measure GitHub usage against D852’s target of under 3,800 requests per login in a busy hour,
+check that waiting server-labelled `changes` jobs start before tests and that long scans still fill free places,
 verify that the separate 4,000-request hold publishes zero capacity, qualify the hosted-routing window, dashboard shards 5–6 and full browser coverage; watch
 natural pickup, retries, cancellation and stale runs on the live controller (A1473, A1810). Main pushes,
 schedules and manual runs still need hand moves. [Everything open](backlog/disposable-test-slots.md).

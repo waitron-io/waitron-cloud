@@ -685,12 +685,12 @@ for(const unavailable of [false,true])test(`workers preserve older planned memor
  for(const slot of [0,1,2,3,4,8,9,10,11,12])new LocalLeases(config.state+'/ledger',{hostGeneration:'test',slots:16,slot})
   .reserveLocal({lane:'I',turn:'large-'+slot,snapshot:'a'.repeat(64),argv:['true']});
  new LocalLeases(config.state+'/ledger',{hostGeneration:'test',slots:16,slot:13}).reserveLocal(ciRequest('I',{...base,jobId:2500,jobKey:'test-identity-1'}));
- const original=f.jobs[0];f.jobs.splice(0,f.jobs.length,...[['typecheck','typecheck-1'],['changes','changes-1']].map(([name,key],i)=>
+ const original=f.jobs[0];f.jobs.splice(0,f.jobs.length,...[['typecheck','typecheck-1'],['mutation-shared-aggregate','mutation-shared-aggregate-1']].map(([name,key],i)=>
   ({...original,id:901+i,name,labels:['self-hosted','dt-123-789-1-'+key]})));
  f.api.get=async path=>path.endsWith('DISPOSABLE_TESTS_HEAD')?{value:''}:path.includes('/runners?')?{total_count:0,runners:[]}:get(path);
  const smallReserved=Promise.withResolvers(),largeChecked=Promise.withResolvers(),results=[];
  t.mock.method(CITransport.prototype,'healthySlots',async()=>Array.from({length:16},(_,i)=>i));
- t.mock.method(CITransport.prototype,'healthy',async function({guestMemoryMiB}){return !(unavailable&&this.slot>=8&&guestMemoryMiB===6144);});
+ t.mock.method(CITransport.prototype,'healthy',async function({guestMemoryMiB}){return !(unavailable&&this.slot>=8&&guestMemoryMiB===4096);});
  t.mock.method(CITransport.prototype,'transfer',async lease=>{
   if(lease.ci.jobId===902){smallReserved.resolve();await largeChecked.promise;}
   throw new Error('fixture ends after reservation');
@@ -2593,4 +2593,41 @@ test('old queued attempts reuse nonempty lists but need fresh evidence to cancel
  assert.equal(reads,2);assert.equal(posts.length,2);
  jobLists.set(key,{jobs:[],total_count:0,observedAt:Date.now()});
  f.jobs.push({id:906});await pass();assert.equal(reads,3);assert.equal(posts.length,2);
+});
+
+for(const scenario of ['one place','fill','refusal','expiry','late reply','rate limit','overflow','cancel','late admission'])test('changes before older tests: '+scenario,async t=>{
+ const cancelled=new AbortController(),logs=[],overflow=scenario==='overflow';
+ t.mock.method(console,'error',line=>logs.push(JSON.parse(line)));
+ const f=fixture(),get=f.api.get,runs=new Map([[789,f.run]]),pages=[],refused=[],budget=new AbortController();
+ const planners=new Map();
+ for(const id of [790,791,792]){
+  runs.set(id,{...f.run,id});
+  planners.set(id,{...f.jobs[0],id:id+200,run_id:id,name:'changes',labels:['self-hosted','dt-123-'+id+'-1-'+(id===790?'test-ui-1':'changes-1')]});
+ }
+ const api={get:async(path,options)=>{
+  const id=Number(/\/runs\/(\d+)/.exec(path)?.[1]);
+  if(path.includes('/jobs?')){
+   pages.push(id);
+   if(id===792 && scenario==='cancel'){cancelled.abort();budget.abort();throw cancelled.signal.reason;}
+   if(id===790 && scenario==='expiry'){budget.abort();throw budget.signal.reason;}
+   if(id===792 && scenario==='late reply')budget.abort();
+   if(id===792 && scenario==='rate limit')throw Object.assign(new Error('limited'),{status:429});
+   if(planners.has(id))return {total_count:1,jobs:[planners.get(id)]};
+  }
+  if(path.endsWith('/runs/792') && scenario==='late admission')budget.abort();
+  if(path.endsWith('/runs/'+id))return id===791 && scenario==='refusal'?{...runs.get(id),head_sha:execution}:runs.get(id);
+  return get(path,options);
+ }};
+ const selection=controller.findAutomatic({api,policy,runs,limit:overflow || scenario==='one place'?1:3,
+  signal:cancelled.signal,untouched:overflow,onePerRun:overflow,
+  budgetSignal:budget.signal,onRefused:job=>refused.push(job.jobId)});
+ if(scenario==='cancel')return assert.rejects(selection,{name:'AbortError'});
+ if(scenario==='rate limit')return assert.rejects(selection,{status:429});
+ const jobs=await selection;
+ if(overflow){assert.deepEqual(jobs.map(job=>job.jobId),[901]);assert.deepEqual(pages,[789]);return;}
+ if(['expiry','late admission','late reply'].includes(scenario))assert.ok(logs.some(row=>
+  row.event==='automatic-ci-diagnostic-budget' && row.message==='selection stopped: pass budget'));
+ assert.deepEqual(jobs.map(job=>job.jobId),scenario==='fill'?[991,992,901]:scenario==='refusal'?[992,901,902]:scenario==='one place'?[991]:scenario==='expiry'?[901,902,903]:[991,901,902]);
+ assert.deepEqual(refused,scenario==='refusal'?[991]:[]);
+ assert.deepEqual(pages,scenario==='expiry'?[789,790]:scenario==='one place'?[789,790,791]:[789,790,791,792]);
 });

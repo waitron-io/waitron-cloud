@@ -532,9 +532,14 @@ and leaves 16 GiB for the host. It checks that budget under both the controller'
 existing ledger lock and the host's existing lock. Uncertain guest cleanup keeps its
 charge until absence is confirmed. The controller tries a fitting identifier on either
 host; workers try their selected identifier first and retain older pending memory charges
-when trying another host. Within the existing oldest-run-first order,
-jobs use their own creation times; when the next eligible job fits nowhere, later small
-jobs wait for it.
+when trying another host. Automatic pickup checks tests up to the number of free
+places while looking for server-labelled `changes` jobs. Each eligible `changes`
+job goes ahead of the tests, displacing the last test if the places are full. Within each group, ordinary runs precede mutation runs, older runs
+come first and jobs use their own creation times. When the next eligible job fits
+nowhere, later small jobs wait for it. If the selection time runs out during the
+scan, pickup keeps the jobs already admitted. The separate move to GitHub keeps
+its own order. See the “changes before older tests” cases in
+`node --test scripts/disposable-tests/ci-auto.test.mjs`.
 A memory-full host remains healthy. A late host refusal after reservation is logged
 as “Host capacity refused after reservation”; cleanup runs. Once the guest
 is proved absent, the job gets the single retry described below. Cleanup-aware waiting after reservation is outside this cut. Four reserved physical cores and the disk reserve
@@ -574,7 +579,7 @@ with the 12 November self-hosted baseline.
 
 ## Pick up ordinary PR jobs automatically
 
-After selecting valid jobs, pickup logs eligible jobs skipped by its PR checks as `automatic-ci-skipped` on stderr, with the configured repository, run, attempt, job and first reason: `pr-link-missing`, `pr-link-ambiguous`, `pr-not-open`, `pr-head-mismatch`, `pr-head-repo-mismatch` or `pr-base-repo-mismatch`. A failed diagnostic inventory, including an API refusal, reports `jobs:"unavailable"` and continues. These reads use the remainder of the existing 60-second pickup budget; expiry logs “skip reasons not read: pass budget” and returns the selected jobs. Controller cancellation still stops the pass. PR-rejected runs can add up to nine cached 30-job page reads within the 256-job cap. Repeated passes can repeat records; other filters and runs beyond a filled limit stay silent.
+After selecting valid jobs, pickup logs eligible jobs skipped by its PR checks as `automatic-ci-skipped` on stderr, with the configured repository, run, attempt, job and first reason: `pr-link-missing`, `pr-link-ambiguous`, `pr-not-open`, `pr-head-mismatch`, `pr-head-repo-mismatch` or `pr-base-repo-mismatch`. A failed diagnostic inventory, including an API refusal, reports `jobs:"unavailable"` and continues. These reads use the remainder of the existing 60-second pickup budget; expiry during diagnostics logs “skip reasons not read: pass budget”. Expiry during selection logs “selection stopped: pass budget” and returns only jobs already admitted. Controller cancellation still stops the pass. PR-rejected runs can add up to nine cached 30-job page reads within the 256-job cap. Repeated passes can repeat records; a run skipped while looking for planners can have a diagnostic even if older tests fill the places. Other filters stay silent.
 
 The published pool's existing `--once` entry recovers interrupted turns, checks host health when capacity is free, then picks up queued jobs from its configured repository's `ci.yml` and the Waitron mutation workflow described below. Enable `DISPOSABLE_TESTS_MODE=server` and remove `DISPOSABLE_TESTS_HEAD` to route new same-repository PR jobs to the server. Switching mode to `hosted` affects new workflow routing; automatic pickup still serves jobs already carrying server labels. Manual selected-head admission still requires server mode before and after its health check. The server-first Waitron workflow also admits main pushes, schedules, manual runs and later attempts; forks and other workflow paths outside these two remain excluded. The workflow removes the old family caps; the earlier six-slot operating pool enabled server, heavy, till, UI and dashboard after [six actual font-fixed PR jobs passed](https://github.com/clintongormley/waitron/actions/runs/42410518785). An unhealthy or unreachable host selects hosted mode before polling jobs or creating a guest; that health refusal alone requests no cancellation or rerun. A host-health refusal leaves existing server labels on their queue; full-pool forward overflow follows the rules below. A stopped queue raises the existing health alarm for intervention. After a host outage, existing labelled jobs resume when health returns; explicitly restore server mode only for new workflow routing. Hosted mode does not pause pickup. Stop the login agent for an agreed maintenance window only after its workers finish. A retained manual head selection keeps automatic pickup closed; in hosted mode it returns quietly, and in server mode it refuses the incompatible selection. Keep the routing, watchdog, final required summary and publishing jobs on GitHub so they can still run when server assignment stops.
 

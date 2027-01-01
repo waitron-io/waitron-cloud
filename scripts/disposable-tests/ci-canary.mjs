@@ -568,8 +568,15 @@ export async function findAutomatic({api,policy,limit,signal,budgetSignal,exclud
   for(const run of inventory.workflow_runs)runs.set(run.id,run);
  }
  if(!observed)await addRecentRuns({api:upstream,policy,signal,runs});
+ const budgetEnded=(selecting=false)=>{
+  cancellation?.throwIfAborted();
+  if(!budgetSignal?.aborted)return false;
+  console.error(JSON.stringify({event:'automatic-ci-diagnostic-budget',message:selecting?'selection stopped: pass budget':'skip reasons not read: pass budget'}));return true;
+ };
+ let planners=0;
  pickup:for(const run of [...runs.values()].sort((a,b)=>Number(a.path===mutationPath)-Number(b.path===mutationPath) ||
   (a.created_at??'').localeCompare(b.created_at??'') || a.id-b.id)){
+  if(budgetEnded(true))return found;
   if(excludeRuns.has(run.id) || hosted[run.id]===run.run_attempt || hosted[run.id]===run.run_attempt+1)continue;
   let candidate;
   try{
@@ -594,24 +601,31 @@ export async function findAutomatic({api,policy,limit,signal,budgetSignal,exclud
    return Number.isFinite(first)&&Number.isFinite(second)?first-second||a.id-b.id:0;
   })){
    if(!waitingJob(run,job))continue;
+   const planner=!untouched && job.name==='changes';
+   if(!planner && found.length===limit)continue;
    const key=ordinaryKey(job.name,job.labels);
    candidate={runId:run.id,jobId:job.id,name:job.name,label:`dt-${policy.repositoryId}-${run.id}-${run.run_attempt}-${key}`};
    const ci=await findOrdinary({api,policy,approvedHead:run.head_sha,runId:run.id,jobId:job.id,automatic:true,requireHostedRouting:untouched,signal});
-   if(ci)found.push(ci);
-   if(found.length===limit)break pickup;
-   if(ci && onePerRun)break;
+   signal?.throwIfAborted();
+   if(!ci)continue;
+   // Keep admitted tests if the scan expires before reaching the last run.
+   if(planner){
+    if(found.length===limit)found.pop();
+    found.splice(planners++,0,ci);
+   }else found.push(ci);
+   if(planners===limit || (untouched && found.length===limit))break pickup;
+   if(onePerRun)break;
   }
-  }catch(error){signal?.throwIfAborted();if(error.status===401 || error.status===403 || Number.isFinite(error.retryAt))throw error;console.error(JSON.stringify({event:'automatic-ci-refused',runId:run.id,error:error.message}));
+  }catch(error){
+   cancellation?.throwIfAborted();
+   if(error.status===401 || error.status===403 || error.status===429 || Number.isFinite(error.retryAt))throw error;
+   if(budgetEnded(true))return found;
+   console.error(JSON.stringify({event:'automatic-ci-refused',runId:run.id,error:error.message}));
    if(candidate && error.code==='ERR_ASSERTION' && onRefused)try{await onRefused(candidate);}catch(fallbackError){
     signal?.throwIfAborted();console.error(JSON.stringify({event:'automatic-ci-refused-fallback-pending',runId:run.id,error:fallbackError.message}));
    }
   }
  }
- const budgetEnded=()=>{
-  cancellation?.throwIfAborted();
-  if(!budgetSignal?.aborted)return false;
-  console.error(JSON.stringify({event:'automatic-ci-diagnostic-budget',message:'skip reasons not read: pass budget'}));return true;
- };
  for(const {run,reason} of diagnostics){
   if(budgetEnded())break;
   const skipped={event:'automatic-ci-skipped',repository:policy.repository,runId:run.id,attempt:run.run_attempt,reason};
