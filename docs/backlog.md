@@ -337,7 +337,7 @@ Every connected venue may send through Cloud (D779), after the [upgrade](#upgrad
 limits that booking emails, order notifications and receipts share. Check the seven
 [booking messages](transactional-email-relay-contract.md#booking-emails) with a paired box.
 Open a private link in a browser set to a different language and check that
-the booking opens in the language of the email.
+the booking opens in the language of the email, including Valencian (`ca-ES-valencia`).
 Real booking mail waits for D102. [What is left](backlog/venue-email.md) ·
 [relay contract](transactional-email-relay-contract.md)
 

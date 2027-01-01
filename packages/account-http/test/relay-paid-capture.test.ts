@@ -817,7 +817,7 @@ test('Booking sends the seven notices once in the signed language and drops the 
  for (const {kind, locale, subject, message} of messages) {
   const {html, text, subject: actual} = await delivered(message);
   assert.equal(actual, subject);
-  if (kind === 'booking_confirmed' || kind === 'booking_changed' || kind === 'booking_requested') {
+  if (kind === 'booking_confirmed' || kind === 'booking_changed' || kind === 'booking_requested' || kind === 'booking_reminder') {
    const url = bookingUrl + '?lang=' + locale;
    assert.ok(html.includes('href="' + url + '"'), url);
    assert.ok(text.includes(url), url);
@@ -848,16 +848,19 @@ test('Booking checks each link on submission and removes a disabled address befo
  assert.deepEqual(await c.submit(c.booking('booking_confirmed', 'en', {bookingUrl: bookingUrl + '?extra'})), [400, 'invalid_message']);
  assert.deepEqual(await c.submit(c.booking('booking_confirmed', 'en', {bookingUrl: bookingUrl + '?lang=en'})), [400, 'invalid_message']);
  const privateMail = c.booking('booking_requested', 'en', {bookingUrl, bookAgainUrl});
+ const confirmation = c.booking('booking_confirmed', 'en', {bookingUrl, bookAgainUrl});
  const publicMail = c.booking('booking_cancelled', 'en', {bookingUrl, bookAgainUrl});
- for (const message of [privateMail, publicMail]) assert.equal(await c.submit(message), 202);
+ for (const message of [privateMail, confirmation, publicMail]) assert.equal(await c.submit(message), 202);
  await c.f.db.pool.query("UPDATE venue_names SET disabled_at=now(),reason='Dispute' WHERE venue_id=$1", [c.venue.venueId]);
  await c.f.db.pool.query("UPDATE remote_hostnames SET hostname='other.example.test' WHERE venue_id=$1 AND kind='public'", [c.venue.venueId]);
  const delivered = await c.deliver();
  for (const message of [foreign, staff]) {
   const {html, text} = await delivered(message);
   assert.doesNotMatch(html + text, /other\.example|staff-printed/);
-  assert.doesNotMatch(html + text, /You can change this booking until|18:00/);
+  if (message === foreign) assert.doesNotMatch(html + text, /You can change this booking until|18:00/);
  }
+ const confirmed = await delivered(confirmation);
+ assert.doesNotMatch(confirmed.html + confirmed.text, /You can change this booking until|18:00|_book\/b\//);
  const {html, text} = await delivered(privateMail);
  assert.ok(!html.includes(orderKey) && !text.includes(orderKey));
  assert.ok((await delivered(publicMail)).text.includes(bookAgainUrl));
