@@ -19,7 +19,7 @@ for (const locale of ['en', 'es'] as const) test(`Connected trial reminder expla
   const mail = accountMail(origin, 'billing_trial_reminder', reminder);
   assert.match(mail.subject, locale === 'en' ? /Connected trial/ : /prueba Connected/);
   assert.match(mail.text, /Café Olivo/);
-  assert.match(mail.text, locale === 'en' ? /: 7 Jan 2030 \(UTC\)\./ : /: 7 ene 2030 \(UTC\)\./);
+  assert.match(mail.text, locale === 'en' ? /Trial ends: 7 Jan 2030 \(UTC\)\./ : /La prueba termina: 7 ene 2030 \(UTC\)\./);
   assert.match(mail.text, locale === 'en' ? /collects no payment/ : /no realiza cobros/);
   assert.match(mail.text, locale === 'en' ? /changes neither the trial end nor any scheduled backup cutoff/ : /no cambia el fin de la prueba ni la fecha programada de fin de las copias/);
   assert.ok(mail.text.includes(`https://cloud.example.test/account/billing#lang=${locale}`));

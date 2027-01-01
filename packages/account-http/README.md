@@ -1196,8 +1196,8 @@ Enable test methods, publish a price, verify a method and save tax details first
 Use a business with test venues only. Saving the method alone chooses no plan.
 Read `planChosen` on each test venue in the reply or through `billing/read`.
 During a trial, Start requests the first test payment now. The paid month begins
-on `trial.endsOn`, the first day after the free days. Stop keeps the paid month,
-and Keep undoes the stop without a second payment. After the trial, Start uses
+on `trial.endsOn`, the first day after the free days. Cancel paid plan keeps the paid month,
+and Keep paid plan undoes the cancellation without a second payment. After the trial, Start uses
 today as the first paid day. See “Start bills only the chosen venue” and “the
 trial quote” in `test/billing-start.test.ts`.
 While the payment is pending, pressing Start again keeps the same attempt.
@@ -1231,7 +1231,7 @@ means that attempt had already started service before the refusal
 (`test/billing-start.test.ts`, “only a debit refused after service started”).
 During an active first billing period, the owner can POST `{venueId}` to
 `/api/account/billing/stop` and undo it with `/api/account/billing/keep`.
-Read `stoppingOn` for the last included day of a scheduled stop. Once the stop
+Read `stoppingOn` for the last included day of a scheduled cancellation. Once the cancellation
 has taken effect, `stoppedLastDay` gives that day even if processing ran late
 (“a scheduled stop” in `test/billing-start.test.ts`, which calls the renewal
 operation directly). While the bank
@@ -1239,13 +1239,13 @@ processes the first debit, `debitLastDay` is the last day the payment would cove
 if successful. Neither action collects payment
 (“Stop and Keep while the first debit is sent” in `test/billing-start.test.ts`).
 If a second venue joins the business’s paid month for free, use `sharedLastDay`
-for the last day in the Stop question. The second venue has no paid day of its own.
-For Stop and Keep, that month still counts if the paying venue leaves. Stop and Keep
+for the last day in the cancellation question. The second venue has no paid day of its own.
+For Cancel and Keep, that month still counts if the paying venue leaves. Cancel and Keep
 leave the paying venue unchanged (“a saved choice can start for zero” in the same file).
 After service ends for a first payment refusal, restarting requires confirmation.
 Before you pay during the trial, `quotedLastDay` gives the last day the quoted amount would cover.
 `lastPaidDay` gives the last included day of the Connected month, including one paid for during a trial.
-When `planChangeUnavailable` is true, omit Stop and Keep.
+When `planChangeUnavailable` is true, omit Cancel paid plan and Keep paid plan.
 If another venue is still on the plan and has paid for your first paid day, Start connects
 your venue for the rest of that period at no extra charge. While the other payment
 is pending, Start saves your choice. Confirmation connects your venue.

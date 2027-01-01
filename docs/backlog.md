@@ -375,13 +375,13 @@ order. Remote access matters most because Waitron's customer-facing features wai
    The [first payment test](../packages/account-http/test/billing-start.test.ts) checks an
    immediate refusal and one four days after service began. The [portal tests](../apps/portal/test/billing-steps-browser.test.ts)
    check both messages in English and Spanish.
-   The same API test file checks Stop and Keep during the first debit and at a
-   second venue that joined the paid month for free. It also checks that a pending card blocks Stop
-   and a refusal leaves the free days intact. The portal tests cover Back, Stop and
-   one-press Keep, including a lost Stop reply and a refusal that leaves the venue named
-   in the question. The card journey continues through Stop, Keep and a second Stop.
-   After the stop takes effect the page shows the plan’s last day. The API test
-   processes the stop manually. Automatic endings remain open.
+   The same API test file checks Cancel and Keep during the first debit and at a
+   second venue that joined the paid month for free. It also checks that a pending card blocks Cancel
+   and a refusal leaves the free days intact. The portal tests cover Back, Cancel and
+   one-press Keep, including a lost cancellation reply and a refusal that leaves the venue named
+   in the question. The card journey continues through Cancel, Keep and a second Cancel.
+   After the cancellation takes effect the page shows the plan’s last day. The API test
+   processes the cancellation manually. Automatic endings remain open.
    Keep live card payments off. The portal’s [form policy](../packages/account-http/src/portal.ts)
    does not list real banks’ confirmation addresses. The test form follows the
    [documented 202 response](https://developer.sumup.com/api/checkouts/process)
@@ -514,7 +514,7 @@ implementation or production evidence.
   cover changing cards and returning from direct debit setup with simulated providers.
   The [tax checks](../apps/portal/test/billing-tax-details-browser.test.ts) cover editing saved details.
   The [local Start checks](../packages/account-http/test/billing-start.test.ts) cover paying for the month after a trial, keeping the free days on refusal and rejecting a changed price.
-  Start and method changes work in local tests. Renewal and lapse also run only locally. The local portal checks cover Stop and Keep during the first debit and Stop during a trial. Account closure, supplier
+  Start and method changes work in local tests. Renewal and lapse also run only locally. The local portal checks cover Cancel and Keep during the first debit and Cancel during a trial. Account closure, supplier
   qualification and production billing remain open. See [launch item 3](#launch-platform-work-in-priority-order)
   and [the detail](backlog/billing.md#portal-pages-and-test-payments).
 - **Venue and node registration.** The sign-in of a new box is proved by browser tests against a local Cloud, not

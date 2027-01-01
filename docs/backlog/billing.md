@@ -84,12 +84,12 @@ flows remain unqualified. The test tax-details save checks Spanish tax numbers.
 The [zero-value setup check](../billing-provider-test.md) in the SumUp sandbox awaits owner clearance.
 The local [Start tests](../../packages/account-http/test/billing-start.test.ts) use a provider substitute.
 The [portal tests](../../apps/portal/test/billing-steps-browser.test.ts) cover clearing a trial choice
-and stopping and keeping a plan during the first debit or a paid month, including a shared month.
+and cancelling and keeping a plan during the first debit or a paid month, including a shared month.
 Opening the paid page to customers, automatic collection after the trial, Keep with a payment due,
 account closure, hosting enrolment,
 supplier qualification and production billing remain open. Before automatic charging
 starts, update the **Remove** confirmation to explain that you stop charges by
-stopping the plan in Billing before removing the venue.
+cancelling the plan in Billing before removing the venue.
 
 The **Remove** confirmation tells the owner about charges by a rule in
 `packages/account-http/src/venue-overview.ts`: a paid plan that is neither cancelled nor lapsed,

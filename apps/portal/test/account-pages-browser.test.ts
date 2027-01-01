@@ -1678,7 +1678,7 @@ test('a venue without backups offers a trial only when Billing confirms that ven
           trial:{level:'connected',state:'active',extended:false,startedOn:'2026-12-29',endsOn:'2027-01-28'}}]}});
       });
       await page.getByRole('button',{name:'Start free trial'}).click();
-      await page.getByText('Last trial day',{exact:true}).waitFor();
+      await page.getByText('Trial ends',{exact:true}).waitFor();
       await page.goBack();
       await step.getByText('Set up backups in the Dashboard.',{exact:true}).waitFor();
     }else assert.doesNotMatch(await step.innerText(),/Start free trial|€|30 days/);

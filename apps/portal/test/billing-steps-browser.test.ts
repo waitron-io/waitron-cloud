@@ -452,7 +452,7 @@ for(const offer of ['trial','ended'] as const)test('Paid plan from '+offer+' sav
  await page.locator('#connected-trial').getByText('Price',{exact:true}).waitFor();
  if(offer==='ended'){
   const stop=async()=>{
-   await button('Stop paid plan').click();
+   await button('Cancel paid plan').click();
    await page.locator('.action-window [data-confirm]').click();
    await button('Keep paid plan').waitFor();
   };
@@ -460,7 +460,7 @@ for(const offer of ['trial','ended'] as const)test('Paid plan from '+offer+' sav
   server.finish();await page.reload();await page.locator('#billing-venue').selectOption(first);
   const plan=page.locator('#connected-trial');
   assert.match(await plan.innerText(),/The paid plan ended on 31\sJan\s2027. Your tills keep working/);
-  assert.doesNotMatch(await plan.innerText(),/free trial|Paid until|First payment|Next payment|Next try|Download backups until|Backups deleted by|Keep paid plan|Stop paid plan/i);
+  assert.doesNotMatch(await plan.innerText(),/free trial|Paid until|First payment|Next payment|Next try|Download backups until|Backups deleted by|Keep paid plan|Cancel paid plan/i);
   assert.equal(await move.count(),1);
   assert.equal(server.charges,1);
  }
@@ -484,7 +484,7 @@ for(const trial of [false,true])test('a first debit starts service without claim
  await button('Pay €12.10 and start').click();await page.getByText('Payment sent',{exact:true}).waitFor();
  assert.deepEqual(await page.locator('.billing-done').allInnerTexts(),['You are on the paid plan.']);
  if(trial){
-  await button('Stop paid plan').click();
+  await button('Cancel paid plan').click();
   assert.match(await page.locator('.action-window').innerText(),/The plan ends on 31\sJan\s2027 if this payment goes through/);
   assert.match(await page.locator('.action-window').innerText(),/If the bank refuses it, you keep the rest of your free trial/);
   return;
@@ -555,15 +555,19 @@ test('Paid plan from the last week fits '+locale+' '+theme+' '+width,async t=>{
  await pay.click();await plan.waitFor();
  const receipt=page.getByRole('status').filter({hasText:c.billingDone});
  assert.match(await receipt.first().innerText(),locale==='en'?/We have taken €12.10/:/Hemos cobrado 12,10\s€/);
+ const paidLabel=locale==='en'?'Connected, paid plan':'Connected, plan de pago';
+ assert.equal(await plan.locator('.billing-head b').innerText(),paidLabel);
  await capture('done');
  assert.deepEqual((await plan.locator('dt').allTextContents()).slice(0,2),[c.billingLastDay,c.billingPaidUntil]);
- await button(c.billingStop).click();
+ await button(locale==='en'?'Cancel paid plan':'Cancelar el plan de pago').click();
  const dialog=page.locator('.action-window');
  assert.match(await dialog.innerText(),locale==='en'?/You have paid until 1\sFeb\s2027/:/Has pagado hasta el 1\sfeb\s2027/);
+ await dialog.getByText(locale==='en'?'Cancel the paid plan of River?':'¿Cancelar el plan de pago de River?',{exact:true}).waitFor();
  await capture('stop');
  await dialog.locator('[data-confirm]').click();await button(c.billingKeep).waitFor();
  assert.match(await plan.innerText(),locale==='en'?/The paid plan ends on 1\sFeb\s2027/:/El plan de pago termina el 1\sfeb\s2027/);
  assert.equal(await button(c.billingMove).count(),0);
+ assert.equal(await plan.locator('.billing-head b').innerText(),paidLabel);
  await capture('stopped');
  await button(c.billingKeep).click();await button(c.billingStop).waitFor();
  assert.equal(server.charges,1);
@@ -763,7 +767,7 @@ test(`${locale} ${theme} ${width}: Refresh distinguishes a refused debit after s
 });
 
 for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])
-for(const kind of ['trial','paid','shared','debit','trial-debit','trial-shared'] as const)test('Stop paid plan and return to '+kind+' '+locale+' '+theme+' '+width,async t=>{
+for(const kind of ['trial','paid','shared','debit','trial-debit','trial-shared'] as const)test('Cancel paid plan and return to '+kind+' '+locale+' '+theme+' '+width,async t=>{
  const browser=await chromium.launch();t.after(()=>browser.close());
  const page=await localPage(browser,{locale,colorScheme:theme,viewport:{width,height:900}});page.setDefaultTimeout(2500);
  await fixture(page);
@@ -796,6 +800,8 @@ for(const kind of ['trial','paid','shared','debit','trial-debit','trial-shared']
  await page.goto('https://portal.test/account/billing');
  const plan=page.locator('#connected-trial'),dialog=page.locator('.action-window');
  await plan.waitFor();
+ if(kind==='trial-debit')assert.equal(await plan.locator('.billing-head b').innerText(),locale==='en'?'Connected, free trial':'Connected, periodo gratuito');
+ if(kind==='trial-shared')assert.equal(await plan.locator('.billing-head b').innerText(),locale==='en'?'Connected, paid plan':'Connected, plan de pago');
  const stop=plan.getByRole('button',{name:c.billingStop,exact:true});
  assert.equal(await stop.count(),1);
  await stop.click();
@@ -873,7 +879,7 @@ test('a trial card awaiting bank approval cannot be stopped or started again',as
  }]}}));
  await page.goto('https://portal.test/account/billing');
  await page.getByText('Payment pending.',{exact:true}).waitFor();
- assert.equal(await page.getByRole('button',{name:/Stop paid plan|Move to the paid plan/}).count(),0);
+ assert.equal(await page.getByRole('button',{name:/Cancel paid plan|Move to the paid plan/}).count(),0);
  assert.equal(await page.getByRole('region',{name:'Payment method'}).count(),0);
  await page.getByRole('button',{name:'Refresh',exact:true}).waitFor();
 });
@@ -966,6 +972,7 @@ test('bank form closes and reopens without charging twice '+locale+' '+theme+' '
    const confirm=button(locale==='en'?'Confirm payment':'Confirmar pago');
    const box=(await confirm.boundingBox())!;
    assert.ok((await page.locator('#connected-trial').locator('..').boundingBox())!.y>box.y+box.height);
+   assert.equal(await page.locator('#connected-trial .billing-head b').innerText(),locale==='en'?'Connected, free trial':'Connected, periodo gratuito');
    await picture('pending');await confirm.click();
   }else{
    if(!approved){
@@ -974,6 +981,7 @@ test('bank form closes and reopens without charging twice '+locale+' '+theme+' '
     await button(c.refreshSentReports).click();
    }
    await page.getByText(c.billingDone,{exact:false}).waitFor();
+   assert.equal(await page.locator('#connected-trial .billing-head b').innerText(),locale==='en'?'Connected, paid plan':'Connected, plan de pago');
   }
   assert.equal(reads,before+(step==='reopened'&&width!==390?2:1));
  }
