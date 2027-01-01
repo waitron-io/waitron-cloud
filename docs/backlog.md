@@ -394,7 +394,7 @@ order. Remote access matters most because Waitron's customer-facing features wai
    venue is recovered, how much data a failure can lose, and uptime. The terms must also
    carry the content rules the EU Digital Services Act requires
    ([D731](#eu-digital-services-act-duties-d731)).
-   Ask the privacy adviser to review the [draft menu translation notice](cloud-processing-annexes.md) against the [retention rules](../packages/translation/README.md#spending-and-retained-text).
+   Ask the privacy adviser to review the [draft menu translation notice](cloud-processing-annexes.md) against the [retention rules](../packages/translation/README.md#spending-and-retained-text). Check how to explain that each agreement records all three possible providers even though the page names none.
 6. **Support and the operator console.** The owner approved the
    [D609 design](superpowers/specs/2026-11-07-cloud-operator-console-support-design.md) on 8 November 2026.
    Sending reports, voting and anonymous comments work in local rehearsals.

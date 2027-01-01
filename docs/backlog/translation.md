@@ -52,7 +52,7 @@ Remaining work:
   still needs review by the privacy adviser.
 - **Commercial and production gates.** Pricing, billing and the replacement monthly allowance
   are required before the first live venue. Provider processing/residency and retention
-  decisions, production key custody and deployment remain open. Suggestions
+  decisions, the privacy notice, production key custody and deployment remain open. Suggestions
   still require a person to save them before diners see a change. Design approval enables none
   of these production capabilities.
 
