@@ -1,3 +1,4 @@
+import {layoutPair} from './layout.ts';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {chromium} from 'playwright';
@@ -189,7 +190,7 @@ for(const entry of ['expired save','plan ended','email permission','ineligible d
       await page.setViewportSize({width:1280,height:900});
       const choose=page.locator('.remote-setup wt-button').filter({hasText:c.addressChoose});
       const domainButton=page.locator('.remote-setup wt-button').filter({hasText:c.remoteCustom});
-      const first=await choose.boundingBox(),second=await domainButton.boundingBox();
+      const [first,second]=await layoutPair(choose,domainButton);
       assert(first&&second);
       assert.deepEqual([await choose.getAttribute('variant'),second.y-first.y,second.x-first.x-first.width],['primary',0,8]);
       await page.setViewportSize({width:390,height:900});

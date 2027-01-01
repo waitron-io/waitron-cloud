@@ -1,3 +1,4 @@
+import {layoutPair} from './layout.ts';
 import {windowButton} from './action-window-button.ts';
 import {openVenueSection} from './open-venue-section.ts';
 import {openAccountMenu} from './open-account-menu.ts';
@@ -1220,7 +1221,8 @@ test('phone Menu opens from the keyboard, dismisses and follows a page without e
   assert.equal((await page.locator('header').boundingBox())!.height, 96);
   await page.evaluate(() => scrollTo(0, 40));
   await menu.press('Enter');
-  assert.equal((await nav.boundingBox())!.y, (await page.locator('header').boundingBox())!.y + 96);
+  const [navBox, headerBox] = await layoutPair(nav, page.locator('header'));
+  assert.equal(navBox.y, headerBox.y + 96);
   await nav.waitFor();
   assert.equal(await nav.evaluate(el => el.getBoundingClientRect().bottom), 844);
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overflowY), 'hidden');
@@ -1256,7 +1258,8 @@ for (const width of [390, 1280]) test('account controls share one dismissible me
   await page.evaluate(() => scrollTo(0, 16));
   await accountButton.press('Enter');
   await language.waitFor();
-  assert.equal((await page.locator('#account-menu').boundingBox())!.y, (await page.locator('header').boundingBox())!.y + 56);
+  const [menuBox, headerBox] = await layoutPair(page.locator('#account-menu'), page.locator('header'));
+  assert.equal(menuBox.y, headerBox.y + 56);
   if (width === 390) assert.equal(await page.getByRole('navigation', {name: 'Cloud account'}).isVisible(), false);
   await page.keyboard.press('Escape');
   await language.waitFor({state: 'hidden'});
