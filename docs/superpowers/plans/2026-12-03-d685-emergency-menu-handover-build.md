@@ -1,5 +1,7 @@
 # D685 emergency menu and staff handover
 
+> 1 January 2027: moves now take backups along, and cover live venues behind `CLOUD_BOX_MOVES`, off by default. See the [contract](../../waitron-integration-contract.md#emergency-handover).
+
 Keep both Cloud addresses after emergency takeover on Test Cloud. The owner chose “Move it automatically” and “24 hours” (`desk/done/20261203-1632-j-d685.md` and `20261203-1656-j-d685-window.md`, replies at 16:37 and 17:34). The watcher’s 19:32 decision keeps the move eligible while A is cut off from B but still renews with Cloud. Production keeps its existing refusal. [Design](2026-12-03-d685-emergency-menu-handover.md)
 
 ## Check the live gateway first (one hour, 0 product lines and about 120 test lines)

@@ -106,7 +106,7 @@ command on the same box leaves its service state alone, including a failure.
 
 After a file restore, approve **Connect** for the same real venue. Cloud moves
 the existing location to the replacement with a new key. If the move fails,
-Connect can still finish. The same happens when Cloud [moves to a restaurant's new box](../deploy/one-host/README.md#move-cloud-to-a-restaurants-new-box): the box moves and the location can stay behind. This can also happen when the clean-up is deleting a copy at that moment. Look for `Cloud backup transfer failed` and the venue
+Connect can still finish. A [move to a restaurant's new box](../deploy/one-host/README.md#move-cloud-to-a-restaurants-new-box) can also finish with the location left behind. Either can happen when the clean-up is deleting a copy at that moment. Look for `Cloud backup transfer failed` and the venue
 ID in the account server log. Cloud queues an email for the configured, verified
 operator when available. The log may be your only warning. Until you repair
 the location, scheduled uploads stop and a Cloud restore can fail at replacement

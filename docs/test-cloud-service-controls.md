@@ -111,7 +111,7 @@ withdrawal rather than treating the failed command as a completed stop.
 
 The switch belongs to this installation's setup. A reset through the registered
 level clears it, and re-pairing, recovery or a planned or emergency move to another box creates
-a new installation without it. A move takes the backup storage along, so snapshots start again there.
+a new installation without it. Recovery and a move take the backup storage along, so snapshots start again there. The new box can also set up its live backup.
 Run off again for the current installation after those changes.
 
 To enable backups after off, send the same input with `enabled:true`. The response is

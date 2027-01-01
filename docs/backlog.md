@@ -295,8 +295,8 @@ until release qualification. Recheck active migration reservations before new da
 **Before rollout:** check [dispute handling](menu-blocks.md#disable-a-disputed-address) for chosen names (D800) and follow the
 [upgrade order](#upgrade-cloud-before-boxes-run-a-newer-waitron). Before switching on Spain's production menus,
 verify that the deployed account can reach the guest gateway over trusted HTTPS and that the live dish link and photo load.
-Handover checks, the full proxy check for a chosen name, and the Test Cloud rehearsal and switch-on of box moves for live venues
-(A1818) also remain open. [Menu backlog](backlog/guest-menu.md)
+Handover checks, the full proxy check for a chosen name, production recovery at the original address,
+and the Test Cloud rehearsal and switch-on of box moves (A1818) also remain open. [Menu backlog](backlog/guest-menu.md)
 
 ## Upgrade Cloud before boxes run a newer Waitron
 

@@ -849,8 +849,8 @@ will miss the list. See the successive restores in
 A box the owner stopped without replacing it gets `{"error":"revoked"}` from these
 four calls. Repeating a completed `revoke` still returns its saved result.
 
-While `CLOUD_BOX_MOVES` is off, a renewal that names a spare gets
-`401 {"error":"invalid_proof"}`, and the box's next plain renewal, with the body `{}`, gets
+After the switch, while `CLOUD_BOX_MOVES` is off, a replaced box's renewal that names a spare
+gets `401 {"error":"invalid_proof"}`, and its next plain renewal, with the body `{}`, gets
 the field. While it is on, the renewal that names the spare gets the field.
 
 Other endpoints never send the field, and several answer a replaced box with a plain
@@ -895,7 +895,7 @@ keep the venue id and never reactivate the old key:
   which one at approval. Completion revokes and supersedes that one in the same
   transaction as it registers the new key.
 
-With `CLOUD_BOX_MOVES` on, a [planned](#planned-handover) or [emergency](#emergency-handover)
+With `CLOUD_BOX_MOVES` on, or Test Cloud's own switches, a [planned](#planned-handover) or [emergency](#emergency-handover)
 move replaces the box without an owner.
 
 A box still in contact can be replaced at once; the approval page only warns the owner.
@@ -5317,10 +5317,10 @@ Cloud passes back the box's own 4xx when it is JSON, with its `Retry-After`. A 4
 
 ## Planned handover
 
+Waitron's side for live venues, and for venues that never turned access on, is not on its main branch yet (A2771).
 Live and preparation venues use the same requests when `CLOUD_BOX_MOVES=true`. It is off by default
 and needs one gateway ID in `CLOUD_CUSTOMER_MENU_CELLS`.
-On Test Cloud, keep `CLOUD_TEST_PLANNED_HANDOVER` off until the paired wipe-and-rejoin rehearsal
-passes. The replacement box signs both requests with its new
+On Test Cloud, turn `CLOUD_TEST_PLANNED_HANDOVER` on only for a rehearsal. The replacement box signs both requests with its new
 Cloud key. Use action `planned-handover`, the old installation ID, an empty lease
 and a fresh outer request ID for each request. The old box's signed confirmation
 contains the shared handover ID and binds the replacement keys to the challenge.
@@ -5348,6 +5348,7 @@ Cloud owner after a refusal or an outage.
 
 ## Emergency handover
 
+Waitron's side for live venues, and for venues that never turned access on, is not on its main branch yet (A2771).
 Live and preparation venues use the same requests when `CLOUD_BOX_MOVES=true`. It is off by default.
 On Test Cloud, set `CLOUD_TEST_EMERGENCY_HANDOVER=1` for the paired rehearsal in test venue
 mode. An authenticated `renew` can name one spare using Contract 0.2.96’s
