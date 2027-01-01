@@ -808,15 +808,20 @@ test('Booking sends the seven notices once in the signed language and drops the 
   ['booking_missed', 'ca', 'No hem pogut confirmar la teva taula'],
   ['booking_cancelled', 'gl', 'A túa reserva cancelouse'],
   ['booking_reminder', 'en', 'See you tomorrow'],
- ].map(([kind, locale, subject]) => ({kind, subject, message: c.booking(kind, locale,
+ ].map(([kind, locale, subject]) => ({kind, locale, subject, message: c.booking(kind, locale,
   {bookingUrl, bookAgainUrl, ...(kind === 'booking_declined' && {message: 'Sorry <b>full</b>'})})}));
  for (const {message, kind} of messages) assert.equal(await c.submit(message), 202, kind);
  assert.deepEqual(await c.submit(messages[0]!.message), [200, 'queued']);
  assert.equal(await c.charged(), 7);
  const delivered = await c.deliver();
- for (const {kind, subject, message} of messages) {
+ for (const {kind, locale, subject, message} of messages) {
   const {html, text, subject: actual} = await delivered(message);
   assert.equal(actual, subject);
+  if (kind === 'booking_confirmed' || kind === 'booking_changed' || kind === 'booking_requested') {
+   const url = bookingUrl + '?lang=' + locale;
+   assert.ok(html.includes('href="' + url + '"'), url);
+   assert.ok(text.includes(url), url);
+  }
   if (kind === 'booking_confirmed') {
    assert.match(html, /Alex &lt;Guest&gt;/);
    for (const value of ['21:00', '22:30', '18:00', '15', 'Patio', bookingUrl]) assert.ok(text.includes(value), value);
@@ -824,6 +829,7 @@ test('Booking sends the seven notices once in the signed language and drops the 
   if (kind === 'booking_declined') {
    assert.match(html, /Sorry &lt;b&gt;full&lt;\/b&gt;/);
    assert.ok(text.includes(bookAgainUrl));
+   assert.doesNotMatch(html + text, /[?]lang=/);
   }
  }
  assert.equal((await c.f.db.pool.query('SELECT count(*)::int AS n FROM relay_messages WHERE payload IS NOT NULL')).rows[0].n, 0);
@@ -840,6 +846,7 @@ test('Booking checks each link on submission and removes a disabled address befo
  const staff = c.booking('booking_declined', 'en', {bookAgainUrl: 'https://staff-printed.example.test/_book/cafe'});
  for (const message of [foreign, staff]) assert.equal(await c.submit(message), 202);
  assert.deepEqual(await c.submit(c.booking('booking_confirmed', 'en', {bookingUrl: bookingUrl + '?extra'})), [400, 'invalid_message']);
+ assert.deepEqual(await c.submit(c.booking('booking_confirmed', 'en', {bookingUrl: bookingUrl + '?lang=en'})), [400, 'invalid_message']);
  const privateMail = c.booking('booking_requested', 'en', {bookingUrl, bookAgainUrl});
  const publicMail = c.booking('booking_cancelled', 'en', {bookingUrl, bookAgainUrl});
  for (const message of [privateMail, publicMail]) assert.equal(await c.submit(message), 202);
@@ -849,6 +856,7 @@ test('Booking checks each link on submission and removes a disabled address befo
  for (const message of [foreign, staff]) {
   const {html, text} = await delivered(message);
   assert.doesNotMatch(html + text, /other\.example|staff-printed/);
+  assert.doesNotMatch(html + text, /You can change this booking until|18:00/);
  }
  const {html, text} = await delivered(privateMail);
  assert.ok(!html.includes(orderKey) && !text.includes(orderKey));
