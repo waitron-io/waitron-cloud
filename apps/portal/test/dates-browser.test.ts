@@ -1,3 +1,4 @@
+import {layoutPair} from './layout.ts';
 import assert from 'node:assert/strict';
 import {mkdir, readFile} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -72,7 +73,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await passkey.waitFor();
   // The check fails here (503), and its message moves both buttons.
   await page.getByRole('dialog').getByRole('alert').filter({hasText:c.requestFailed}).waitFor();
-  const left=await cancel.boundingBox(),right=await passkey.boundingBox();
+  const [left,right]=await layoutPair(cancel,passkey);
   assert.ok(left&&right&&left.x+left.width+8<=right.x&&left.y===right.y,JSON.stringify({left,right}));
   assert.equal(await page.locator('.action-window p').filter({hasText:/Sales and changes|Las ventas y los cambios/}).count(),0);
   await cancel.click();

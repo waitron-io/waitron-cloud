@@ -1,3 +1,4 @@
+import {layoutPair} from './layout.ts';
 import {openAccountSettings} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
@@ -72,8 +73,9 @@ for (const where of ['connect', 'account', 'required'] as const) for (const loca
     for (const [width, colorScheme] of [[390, 'light'], [1280, 'light'], [390, 'dark'], [1280, 'dark']] as const) {
       await page.setViewportSize({width, height: 900});
       await page.emulateMedia({colorScheme});
-      const [apple, google] = await Promise.all(stores.map(({name}) => page.getByRole('link', {name: `Google Authenticator: ${name}`}).boundingBox()));
-      assert.equal(apple!.y, google!.y, `both links on one line at ${width}`);
+      const storeLink = (name: string) => page.getByRole('link', {name: `Google Authenticator: ${name}`});
+      const [apple, google] = await layoutPair(storeLink('App Store'), storeLink('Google Play'));
+      assert.equal(apple.y, google.y, `both links on one line at ${width}`);
       await look(page, `${where}-${locale}-${width}-${colorScheme}`);
     }
     await page.locator('input[name=factorConfirmation]').fill(actionTestTotp(key));
