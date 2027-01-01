@@ -645,8 +645,11 @@ and recipient together. The worker clears the payload on a terminal result.
 
 You can supply `bookingUrl` for the private page (`/_book/b/<key>`) and
 `bookAgainUrl` for the public page (`/_book/<address>`). Each needs HTTPS on a
-current public host of this venue. Cloud refuses malformed links. At submission and
-again before delivery, it drops links to other hosts and keeps the email. Cancellations
+current public host of this venue. Send both links without a query string.
+Cloud refuses malformed links. At submission and again before delivery, it
+drops links to other hosts and keeps the email. When writing the email, Cloud
+adds `?lang=<locale>` to the private link using the message’s `locale`. Without
+that link, the email omits the deadline for changes. Cancellations
 and declines use the public link. A missed request has no link. Other messages
 use the private link. A reminder expires by arrival, even if its signed
 expiry is later. The usual 24-hour limit applies.

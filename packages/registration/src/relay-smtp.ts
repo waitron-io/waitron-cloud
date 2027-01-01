@@ -40,6 +40,8 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
   const name=body.facts.guestName.replace(/[\p{Cc}\p{Cf}]/gu,'').replaceAll('://','').replaceAll('/',' ')
    .replace(/www\./gi,'').replace(/([\p{L}\p{M}\p{N}])\.(?![ªº](?![\p{L}\p{N}]))(?=[\p{L}\p{N}])/gu,'$1. ');
   body.facts.guestName=[...name].slice(0,100).join('');
+  if(body.facts.bookingUrl)body.facts.bookingUrl+='?lang='+language;
+  else delete body.facts.changeUntil;
   return bookingEmail(WAITRON_DEFAULTS,body);
  }
  if(body.class==='collection_ready')return relayCollectionReady(body,language);
