@@ -139,6 +139,7 @@ button:disabled { cursor: default; opacity: .6; }
 .operator-section li + li { margin-block-start: .75rem; }
 #operator-venue-search wt-button { justify-self: start; }
 #account-businesses .business-choice :is(wt-input, dl) { margin: 0; }
+#account-businesses .venue-fact:has(+ .snapshot-actions) { padding-block-end: 0; }
 #account-businesses > .snapshot-actions { margin: 0; }
 #account-businesses wt-card > .snapshot-actions:not(:has(wt-button)) { display: none; }
 .business-list .fact-label { color: inherit; font-size: 1rem; font-weight: 600; }

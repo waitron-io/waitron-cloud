@@ -84,7 +84,7 @@ business. If you have more than one business, open **Businesses** and choose
 one from the list.
 
 You can register a business before you connect a venue. Choose **Add business**
-on the **Businesses** list or, if you have one business, below its cards.
+on **Business** or, if you have several businesses, on the **Businesses** list.
 Enter its legal name and tax ID. The window shows the country this Cloud serves.
 
 Each business stands alone. If you have two businesses and transfer one,
