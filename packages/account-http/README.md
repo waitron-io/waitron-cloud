@@ -1069,8 +1069,8 @@ Remove this temporary hint with the synthetic-account allowlist rather than
 extending it to advertise other features.
 
 Sign in as a verified owner and open **Billing**. Choose your
-venue, then **Start free trial**. The screen shows the current plan and last trial
-day; that day is the day before the stored exclusive `endsOn` date. You need no
+venue, then **Start free trial**. The screen shows the current plan and **Trial ends**.
+That date is the day before the stored exclusive `endsOn` date. You need no
 card. A venue that has already trialled or paid for Connected cannot start another
 trial, and production venues cannot start one here.
 

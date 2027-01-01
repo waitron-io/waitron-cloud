@@ -94,7 +94,8 @@ export function billingScreen(app:PortalApp){
  const lastDay=venue.stoppedLastDay??venue.endedTrialLastDay;
  const ended=venue.level==='registered'&&lastDay?html`<p>${(venue.stoppedLastDay?c.billingStopped:c.billingEnded).replace('{day}',formatDate(lastDay,app.locale,'UTC').replaceAll(' ','\u00a0'))}</p>`:nothing;
  const paid=venue.firstPayment;
- const trialLabel=venue.lastPaidDay||venue.sharedLastDay||paid?.state==='succeeded'?c.billingOnPaidPlan:c.billingOnTrial;
+ const onPaidPlan=venue.level==='connected'&&(venue.lastPaidDay||venue.sharedLastDay||paid?.state==='succeeded');
+ const planLabel=onPaidPlan?c.billingOnPaidPlan:trial?c.billingOnTrial:levels[venue.level];
  const pending=paid?.state==='pending'||venue.planChosen&&venue.level==='registered'&&venue.paymentPending;
  const unavailable=paid?.bankStep==='unavailable';
  const bank=paid?.bankStep==='unavailable'?undefined:paid?.bankStep;
@@ -152,7 +153,7 @@ export function billingScreen(app:PortalApp){
    <wt-form-actions slot="footer"><wt-button @click=${closeBank}>${c.close}</wt-button></wt-form-actions>
   </wt-modal>`:bank?html`<div class="billing-done"><wt-button variant="primary" .disabled=${disabled||failed} @click=${()=>controller.openBank()}>${c.billingConfirmPayment}</wt-button></div>`:nothing}
  <wt-card><section id="connected-trial" aria-label=${c.billingTitle}>
-  <div class="billing-head"><h2>${c.billingTitle}</h2><b>${trial?trialLabel:levels[venue.level]}</b></div>
+  <div class="billing-head"><h2>${c.billingTitle}</h2><b>${planLabel}</b></div>
   ${ended}
   <div class=${venue.canStartTrial||controller.offersPlan&&!trial?'billing-offer':''}>
    ${controller.offersPlan&&!trial?html`<p><strong>${c.billingPaidOffer}</strong></p>`:nothing}

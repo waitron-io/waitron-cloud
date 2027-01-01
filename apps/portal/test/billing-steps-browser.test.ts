@@ -801,7 +801,7 @@ for(const kind of ['trial','paid','shared','debit','trial-debit','trial-shared']
  const plan=page.locator('#connected-trial'),dialog=page.locator('.action-window');
  await plan.waitFor();
  if(kind==='trial-debit')assert.equal(await plan.locator('.billing-head b').innerText(),locale==='en'?'Connected, free trial':'Connected, periodo gratuito');
- if(kind==='trial-shared')assert.equal(await plan.locator('.billing-head b').innerText(),locale==='en'?'Connected, paid plan':'Connected, plan de pago');
+ if(kind==='trial-shared'||kind==='paid'||kind==='shared')assert.equal(await plan.locator('.billing-head b').innerText(),locale==='en'?'Connected, paid plan':'Connected, plan de pago');
  const stop=plan.getByRole('button',{name:c.billingStop,exact:true});
  assert.equal(await stop.count(),1);
  await stop.click();
