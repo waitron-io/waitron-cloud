@@ -47,7 +47,7 @@ function mutationRun(policy,run){
 }
 // A concurrency group can leave the run pending while another shard is queued for a server.
 function activeRun(policy,run){
- return ['queued','in_progress'].includes(run.status) || run.status==='pending' && mutationRun(policy,run);
+ return ['queued','in_progress'].includes(run.status) || run.status==='pending' && (run.path==='.github/workflows/ci.yml' || mutationRun(policy,run));
 }
 function ordinaryKey(name,labels){
  const shard=/^(mutation-(?:ui|db|ui-core)) \/ mutation \(([1-9][0-9]*)\) \/ shard$/.exec(name);

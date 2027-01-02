@@ -1584,19 +1584,44 @@ test('a pending nightly run outside the recent list still supplies its queued un
  assert.deepEqual(picked.map(ci=>ci.jobId),[901]);
 });
 
-test('pending status does not admit a PR or a second mutation attempt',async()=>{
- for(const f of [fixture(),nightly()]){
-  f.run.status='pending';
-  if(f.target){
-   f.run.run_attempt=f.target.run_attempt=2;
-   f.target.labels[1]='dt-123-789-2-mutation-ui-75';
+for(const runStatus of ['queued','pending'])test(`pickup finds queued changes on a ${runStatus} PR only in the newest runs`,async()=>{
+ const f=fixture(),get=f.api.get;
+ f.run.status=runStatus;
+ f.jobs.splice(1);
+ Object.assign(f.jobs[0],{name:'changes',labels:['self-hosted','dt-123-789-1-changes-1']});
+ let lists=0;
+ f.api.get=async path=>{
+  if(path.includes('/runs?')){
+   lists++;
+   if(path.includes('status='))return {total_count:0,workflow_runs:[]};
   }
-  assert.deepEqual(await controller.findAutomatic({api:f.api,policy,limit:1}),[]);
-  const get=f.api.get;
-  f.api.get=async path=>path.includes('status=queued') || path.includes('status=in_progress')?{total_count:0,workflow_runs:[]}:get(path);
-  const {runs}=await controller.readAutomaticPass({api:f.api,policy});
-  assert.equal(runs.has(f.run.id),false);
+  return get(path);
+ };
+ const pick=async options=>(await controller.findAutomatic({policy,limit:1,...options})).map(ci=>ci.jobId);
+ const pass=await controller.readAutomaticPass({api:f.api,policy});
+ assert.equal(pass.runs.has(789),true);
+ assert.deepEqual(await pick({api:pass.api,runs:pass.runs}),[901]);
+ assert.equal(lists,4);
+ assert.deepEqual(await pick({api:f.api}),[901]);
+ const job=f.jobs[0];
+ for(const change of [{labels:['ubuntu-latest']},{runner_id:42},{status:'pending'}]){
+  f.jobs[0]={...job,...change};
+  assert.deepEqual(await pick({api:f.api}),[]);
  }
+ f.jobs.length=0;
+ assert.deepEqual(await pick({api:f.api}),[]);
+});
+
+test('pending status does not admit a second mutation attempt',async()=>{
+ const f=nightly();
+ f.run.status='pending';
+ f.run.run_attempt=f.target.run_attempt=2;
+ f.target.labels[1]='dt-123-789-2-mutation-ui-75';
+ assert.deepEqual(await controller.findAutomatic({api:f.api,policy,limit:1}),[]);
+ const get=f.api.get;
+ f.api.get=async path=>path.includes('status=queued') || path.includes('status=in_progress')?{total_count:0,workflow_runs:[]}:get(path);
+ const {runs}=await controller.readAutomaticPass({api:f.api,policy});
+ assert.equal(runs.has(f.run.id),false);
 });
 
 test('nightly promises and queued shards use only their share, leaving the ordinary queue clear',async()=>{
@@ -1695,11 +1720,12 @@ test('nightly workers refuse a changed event, attempt or commit in a shared admi
    admission:{ci:{...ci,...change},checkedAt:Date.now()}}),/Invalid CI workflow identity/);
 });
 
-for(const mutation of [false,true,'pending','relabelled'])test('the real automatic job entry serves a labelled job in hosted mode and cleans its slot, mutation='+mutation,async t=>{
+for(const mode of [false,true,'pending','relabelled','pending PR'])test('the real automatic job entry serves a labelled job in hosted mode and cleans its slot, mode='+mode,async t=>{
+ const mutation=mode==='pending PR'?false:mode;
  const {main}=await import('./control.mjs'),{GithubApp}=await import('./github-app.mjs'),{CITransport}=await import('./transport.mjs'),{LocalLeases}=await import('./leases.mjs'),{writeFileSync}=await import('node:fs');
  const config=await refusalPool(t),f=mutation?nightly():fixture(),get=f.api.get,events=[];let registered=false,completed=false;
  if(mutation)f.run.event='workflow_dispatch';
- if(mutation==='pending')f.run.status='pending';
+ if(mutation==='pending'||mode==='pending PR')f.run.status='pending';
  Object.assign(config,{host:'fixture.invalid',recipe:'/opt/waitron-disposable-fixture',repository:config.state,ci:{...policy,appEnv:config.state+'/app.env',appKey:config.state+'/app.pem'}});
  const file=config.state+'/config.json';writeFileSync(file,JSON.stringify(config));
  const override=(object,key,value)=>{const old=object[key];object[key]=value;t.after(()=>{object[key]=old;});};

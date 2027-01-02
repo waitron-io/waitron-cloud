@@ -585,7 +585,11 @@ The published pool's existing `--once` entry recovers interrupted turns, checks 
 
 A status-filtered run list can report a complete count while omitting queued work.
 Pickup also reads the newest 100 repository runs without a status filter, adding only
-previously unseen queued or running runs. Existing filtered observations win overlaps;
+previously unseen queued or running runs, pending CI runs and eligible pending
+mutation runs. A pending CI run can already have a queued job. Pickup checks
+its jobs on the same pass, using the existing four run lists. It can cost extra
+job and pull request reads. Only a queued, unassigned job with the matching
+server label can start. Existing filtered observations win overlaps;
 completed history is excluded. This extra read is shared by the pass, and standalone
 pickup uses the same reader. Recovered runs also reach the existing stale-empty-run
 and obsolete-PR cleanup rules. Authentication and rate-limit refusals still stop the
