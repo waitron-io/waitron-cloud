@@ -894,6 +894,8 @@ async function warning(){
 for(const schedule of ['daily','weekly'])test('Live restore failure warns once and recovers only on a later pass, '+schedule,async()=>{
  const email=randomUUID()+'@example.test';
  await db.pool.query('UPDATE cloud_credentials SET email=$1',[email]);
+ const es=schedule==='weekly';
+ if(es)await db.pool.query("UPDATE account_alert_preferences SET locale='es'");
  await liveCopies(schedule);
  await liveCheck(400);
  await warning();
@@ -903,21 +905,25 @@ for(const schedule of ['daily','weekly'])test('Live restore failure warns once a
  const {admitPointFixture}=await import('../../backups/test/fixtures/verification.ts');
  await admitPointFixture(db.pool,bad,'unavailable','deadline',true);
  await scan();
- await checkSnapshot(bad,false,true);
  await liveCheck(300,false);
  await scan();
  assert.deepEqual(await kinds(),['verification_failed']);
- await order(bad);await scan();
+ if(schedule==='weekly'){await order(bad);await scan();}
  await snapshot('pending',100);await sendBoxMail();
  assert.deepEqual((await alerts()).map(a=>a.status),['sent']);
- const mail=await captured(process.env.MAILPIT_TEST_URL!,'Waitron Cloud can’t restore this backup',email);
- assert.match(mail.Text,/from Blue failed its restore check/);
+ const mail=await captured(process.env.MAILPIT_TEST_URL!,es?'Waitron Cloud no puede restaurar esta copia de seguridad':'Waitron Cloud can’t restore this backup',email);
+ assert.match(mail.Text,es?/de Blue no ha superado/:/from Blue failed its restore check/);
+ if(schedule==='daily'){
+  await checkSnapshot(bad,false,true);await scan();await sendBoxMail();
+  assert.deepEqual((await alerts()).map(a=>a.status),['sent'],'same copy passing after delivery is not a recovery');
+  assert.deepEqual(await kinds(),['verification_failed']);
+ }
  assert.equal((await db.pool.query('SELECT reminder_seconds FROM venue_alert_episodes')).rows[0].reminder_seconds,0);
  await liveCheck(50,false);await scan();await scan();
  await snapshot('pending');await sendBoxMail();
  assert.deepEqual((await alerts()).map(a=>a.status),['sent','sent']);
- const recovery=await captured(process.env.MAILPIT_TEST_URL!,'A newer backup passed its restore check',email);
- assert.match(recovery.Text,/newer backup from Blue/);
+ const recovery=await captured(process.env.MAILPIT_TEST_URL!,es?'Una copia más reciente ha superado la comprobación de restauración':'A newer backup passed its restore check',email);
+ assert.match(recovery.Text,es?/más reciente de Blue/:/newer backup from Blue/);
  await db.pool.query('UPDATE backup_verification_policy SET revision=revision+1');
  await look();
  assert.deepEqual(await kinds(),[],'a checker change is not a new failure');
@@ -938,8 +944,8 @@ for(const live of [true,false])test('Live restore warning starts afresh after '+
  await warning();
  const next=await transaction(db.pool,c=>insertVenueInstallation(c,venue.venueId,randomUUID(),venue.installationId));
  venue.installationId=next.id;
- await liveCopies();await scan();
- assert.deepEqual(await kinds(),[]);
+ await liveCopies();
+ if(live){await scan();assert.deepEqual(await kinds(),[]);}
  await liveCheck(0);await warning();await sendBoxMail();
  assert.deepEqual((await alerts()).map(a=>a.status),['cancelled','sent']);
 });
@@ -996,4 +1002,23 @@ for(const live of [true,false])test('one-host sender '+(live?'sends a silent box
    CLOUD_SKIP_TEST_ALERTS:'1',CLOUD_SILENT_BOX_ALERTS:'1',
   }});
  assert.deepEqual((await alerts()).map(row=>row.status),[live?'sent':'cancelled']);
+});
+
+test('Test replacement does not repeat the old box’s failed backup alert',async()=>{
+ await watchCopies();await checked(1,true);await warning();await deliver();
+ assert.equal(sent.length,1);
+ venue.installationId=(await transaction(db.pool,c=>insertVenueInstallation(c,venue.venueId,randomUUID(),venue.installationId))).id;
+ await watchCopies();await look();await deliver();
+ assert.equal(sent.length,1);
+});
+for(const queued of [false,true])test('no false warning for a copy verified again, queued '+queued,async()=>{
+ await liveCopies();
+ const bad=await liveCheck(60);
+ if(queued)await warning();else await scan();
+ await checkSnapshot(bad,false,true);
+ if(!queued)await look();
+ await sendBoxMail();
+ await scan();await sendBoxMail();
+ assert.deepEqual((await alerts()).map(a=>a.status),queued?['cancelled']:[]);
+ assert.deepEqual(await kinds(),[]);
 });

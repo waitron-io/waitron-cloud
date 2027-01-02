@@ -48,7 +48,9 @@ export class MonitorWorker {
    const snapshots=active&&services.includes('retained_snapshots');
    const contactSince:Date|null=active?(monitor.contact_since??now):null;
    const live=!!this.#options.silentBoxAlerts&&installation.environment==='production'&&!installation.revoked_at&&services.includes('retained_snapshots');
-   const failure=live?(await client.query(liveFailureSql('$1','$2'),[installation.id,monitor.failure_point_id])).rows[0]:undefined;
+   const failure=live?(await client.query(liveFailureSql('$1','$2',`NOT EXISTS(
+    SELECT 1 FROM venue_incidents i JOIN service_alert_deliveries d ON d.incident_id=i.id AND d.revision=i.revision
+    JOIN email_outbox e ON e.id=d.outbox_id WHERE i.venue_id=f.venue_id AND i.kind='verification_failed' AND i.status='open' AND e.status='sent')`),[installation.id,monitor.failure_point_id])).rows[0]:undefined;
    const snapshotSince:Date|null=snapshots?(monitor.snapshot_since??now):null;
    const latest=snapshots?(await client.query(`SELECT p.id,COALESCE(q.current_verification,'pending') AS verification,
      EXISTS(SELECT 1 FROM backup_points f WHERE f.id=$2 AND f.ordered_at IS NOT NULL) AS failure_ordered
@@ -58,7 +60,7 @@ export class MonitorWorker {
    // A remembered Live failure without a start time has already recovered.
    const same=monitor.failure_point_id===failurePoint;
    const failureSince:Date|null=!failurePoint||failure?.recovered?null:same?monitor.failure_since:
-    live||latest.failure_ordered?monitor.failure_since??now:now;
+    (live?monitor.checked_at:latest.failure_ordered)?monitor.failure_since??now:now;
    const old=(date:Date,seconds:number)=>now.getTime()-date.getTime()>=seconds*1000;
    const remoteConfigured=active&&services.includes('remote_access');
    const remote=remoteConfigured?(await client.query('SELECT venue_id FROM remote_placements WHERE installation_id=$1 AND venue_id=$2',[installation.id,monitor.venue_id])).rows[0]:undefined;
@@ -263,10 +265,10 @@ async function cancelEpisodeMail(client:PoolClient,episodeId:string,openOnly:boo
  }
 }
 export async function resetInstallationMonitor(client:PoolClient,venueId:string){
- const kinds=['disconnected','verification_failed'];
+ const kinds=['disconnected'];
  if((await client.query("SELECT 1 FROM venues WHERE id=$1 AND environment='production'",[venueId])).rowCount)kinds.push('snapshot_stale');
  // A monitor already holding the old installation can finish its venue foreign-key checks; later monitors skip this installation lock.
- await client.query("UPDATE venue_monitors SET checked_at=NULL,failure_point_id=NULL,failure_since=NULL,contact_since=clock_timestamp(),next_check_at=clock_timestamp() WHERE venue_id=$1",[venueId]);
+ await client.query("UPDATE venue_monitors SET checked_at=NULL,contact_since=clock_timestamp(),next_check_at=clock_timestamp() WHERE venue_id=$1",[venueId]);
  await client.query("UPDATE venue_incidents SET status='suppressed',revision=revision+1,changed_at=clock_timestamp() WHERE venue_id=$1 AND kind=ANY($2) AND status='open'",[venueId,kinds]);
  const episodes=(await client.query(`SELECT e.id FROM venue_alert_episodes e JOIN venue_incidents i ON i.id=e.incident_id WHERE i.venue_id=$1 AND i.kind=ANY($2) AND e.status<>'suppressed' ORDER BY e.opening_revision FOR UPDATE OF e`,[venueId,kinds])).rows;
  const now:Date=(await client.query('SELECT clock_timestamp() AS now')).rows[0].now;

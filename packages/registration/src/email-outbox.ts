@@ -616,7 +616,7 @@ export class EmailWorker {
             AND date_trunc('milliseconds',n.last_contact_at)=$12::timestamptz)
            OR (v.environment='production' AND $11 AND $13 AND i.kind='verification_failed' AND d.episode_id IS NOT NULL
             AND snap.state<>'unconfigured' AND EXISTS(SELECT 1 FROM venue_monitors monitor
-             CROSS JOIN LATERAL (${liveFailureSql('n.id','monitor.failure_point_id')}) failure
+             CROSS JOIN LATERAL (${liveFailureSql('n.id','monitor.failure_point_id',"i.status='open'")}) failure
              WHERE monitor.venue_id=v.id AND failure.recovered=(i.status='recovered')))
            OR (NOT $14 AND NOT $13 AND v.environment='test' AND $12::timestamptz IS NULL
           AND (i.kind<>'verification_failed' OR COALESCE((

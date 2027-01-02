@@ -8,9 +8,9 @@ export const monitoredCopySql=(alias:string)=>`(NOT ${alias}.deleting AND ${alia
 export const monitoredResultSql=(alias:string)=>`CASE WHEN ${alias}.ordered_at IS NULL THEN COALESCE(q.current_verification,'pending') WHEN ${passCountsSql(alias)} THEN 'verified' ELSE 'pending' END`;
 
 // Keep the failed capture as the dividing line even if it is deleted or rechecked.
-export const liveFailureSql=(installation:string,remembered:string)=>`
+export const liveFailureSql=(installation:string,remembered:string,unsent:string)=>`
  SELECT f.id,EXISTS(SELECT 1 FROM backup_points p JOIN backup_point_qualification q ON q.point_id=p.id
-  WHERE p.installation_id=f.installation_id AND p.kind='snapshot' AND p.captured_at>f.captured_at
+  WHERE p.installation_id=f.installation_id AND p.kind='snapshot' AND (p.captured_at>f.captured_at OR p.id=f.id AND ${unsent})
    AND ${monitoredResultSql('p')}='verified') AS recovered
  FROM backup_points f LEFT JOIN backup_point_qualification q ON q.point_id=f.id
  WHERE f.installation_id=${installation} AND f.kind='snapshot' AND (f.id=${remembered} OR q.current_verification='failed')

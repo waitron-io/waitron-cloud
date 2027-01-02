@@ -64,11 +64,12 @@ verified owners who have alerts on. This applies to daily and weekly schedules.
 Keep weekly backups off until the owner clears them.
 
 A late upload or an inconclusive check alone sends no warning. Another failure
-moves the date a replacement must beat. Deleting the failed copy or checking
-it again cannot end the warning. If a newer copy passes before delivery, Cloud
-cancels the warning. Otherwise Cloud sends one recovery email to each owner who
-received the warning and still qualifies. Replacing the box or going Live starts
-a fresh check without a recovery email for the old box.
+moves the date a replacement must beat. If the same copy or a newer one passes
+before delivery, Cloud cancels the warning. Once Cloud has sent a warning, only
+a newer verified copy ends it. Each owner who received the warning and still
+qualifies gets one recovery email. Replacing the box or going Live starts
+a fresh check without a recovery email for the old box. Switching alerts or
+scheduled backups off and back on can repeat a warning for the same copy.
 
 There is no reminder. For a temporary
 mail failure the [worker](../packages/registration/src/email-outbox.ts) makes up to

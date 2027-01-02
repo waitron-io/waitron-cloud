@@ -73,12 +73,17 @@ Keep the results on the machine. A blank contact time means Cloud has no recorde
 compose() { docker compose --env-file "$HOME/.config/waitron-one-host/.env" -f deploy/one-host/compose.yaml "$@"; }
 compose exec -T postgres psql -U cloud -d cloud <<'SQL'
 SELECT v.id, v.display_name, i.last_contact_at, c.email,
-       EXISTS (SELECT 1 FROM backup_points b JOIN backup_point_qualification q ON q.point_id=b.id
-               WHERE b.installation_id=i.id AND b.kind='snapshot' AND q.current_verification='failed') AS failed_check,
+       copies.last_failed, copies.last_verified,
        c.email_verified_at IS NOT NULL AS verified,
        a.disabled_at IS NULL AS enabled, p.enabled IS NOT FALSE AS alerts
 FROM venues v
 JOIN installations i ON i.venue_id=v.id AND i.superseded_by IS NULL AND i.revoked_at IS NULL
+LEFT JOIN LATERAL (
+  SELECT max(b.captured_at) FILTER (WHERE q.current_verification='failed') AS last_failed,
+         max(b.captured_at) FILTER (WHERE q.current_verification='verified') AS last_verified
+  FROM backup_points b JOIN backup_point_qualification q ON q.point_id=b.id
+  WHERE b.installation_id=i.id AND b.kind='snapshot'
+) copies ON true
 LEFT JOIN organisation_memberships m ON m.organisation_id=v.organisation_id AND m.is_owner
 LEFT JOIN cloud_accounts a ON a.id=m.account_id
 LEFT JOIN cloud_credentials c ON c.account_id=a.id
@@ -94,7 +99,9 @@ The signup address does not restrict service alerts. Verified owners without a s
 qualify too. Stop if anyone outside the permission could receive mail. Check the last contact
 of each current box and review any failed restore checks. The same switch enables
 [backup warnings and recovery emails](../../docs/local-monitoring.md#when-a-live-backup-fails-its-restore-check).
-If a box is already silent or has failed checks, stop and ask the owner before switching on.
+Wait for any rechecks to finish. If `last_failed` has a date, look for a later
+date in `last_verified` on the same row. If a box is already silent or a failure
+has no newer pass, stop and ask the owner before switching on.
 Even a box silent for months can trigger a warning. Keep at least 14 days of
 `registrationOperations` plus the longest break you want Cloud to recognise.
 
