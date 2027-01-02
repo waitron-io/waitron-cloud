@@ -1584,19 +1584,44 @@ test('a pending nightly run outside the recent list still supplies its queued un
  assert.deepEqual(picked.map(ci=>ci.jobId),[901]);
 });
 
-test('pending status does not admit a PR or a second mutation attempt',async()=>{
- for(const f of [fixture(),nightly()]){
-  f.run.status='pending';
-  if(f.target){
-   f.run.run_attempt=f.target.run_attempt=2;
-   f.target.labels[1]='dt-123-789-2-mutation-ui-75';
+for(const runStatus of ['queued','pending'])test(`pickup finds queued changes on a ${runStatus} PR only in the newest runs`,async()=>{
+ const f=fixture(),get=f.api.get;
+ f.run.status=runStatus;
+ f.jobs.splice(1);
+ Object.assign(f.jobs[0],{name:'changes',labels:['self-hosted','dt-123-789-1-changes-1']});
+ let lists=0;
+ f.api.get=async path=>{
+  if(path.includes('/runs?')){
+   lists++;
+   if(path.includes('status='))return {total_count:0,workflow_runs:[]};
   }
-  assert.deepEqual(await controller.findAutomatic({api:f.api,policy,limit:1}),[]);
-  const get=f.api.get;
-  f.api.get=async path=>path.includes('status=queued') || path.includes('status=in_progress')?{total_count:0,workflow_runs:[]}:get(path);
-  const {runs}=await controller.readAutomaticPass({api:f.api,policy});
-  assert.equal(runs.has(f.run.id),false);
+  return get(path);
+ };
+ const pick=async options=>(await controller.findAutomatic({policy,limit:1,...options})).map(ci=>ci.jobId);
+ const pass=await controller.readAutomaticPass({api:f.api,policy});
+ assert.equal(pass.runs.has(789),true);
+ assert.deepEqual(await pick({api:pass.api,runs:pass.runs}),[901]);
+ assert.equal(lists,4);
+ assert.deepEqual(await pick({api:f.api}),[901]);
+ const job=f.jobs[0];
+ for(const change of [{labels:['ubuntu-latest']},{runner_id:42},{status:'pending'}]){
+  f.jobs[0]={...job,...change};
+  assert.deepEqual(await pick({api:f.api}),[]);
  }
+ f.jobs.length=0;
+ assert.deepEqual(await pick({api:f.api}),[]);
+});
+
+test('pending status does not admit a second mutation attempt',async()=>{
+ const f=nightly();
+ f.run.status='pending';
+ f.run.run_attempt=f.target.run_attempt=2;
+ f.target.labels[1]='dt-123-789-2-mutation-ui-75';
+ assert.deepEqual(await controller.findAutomatic({api:f.api,policy,limit:1}),[]);
+ const get=f.api.get;
+ f.api.get=async path=>path.includes('status=queued') || path.includes('status=in_progress')?{total_count:0,workflow_runs:[]}:get(path);
+ const {runs}=await controller.readAutomaticPass({api:f.api,policy});
+ assert.equal(runs.has(f.run.id),false);
 });
 
 test('nightly promises and queued shards use only their share, leaving the ordinary queue clear',async()=>{
@@ -1695,11 +1720,12 @@ test('nightly workers refuse a changed event, attempt or commit in a shared admi
    admission:{ci:{...ci,...change},checkedAt:Date.now()}}),/Invalid CI workflow identity/);
 });
 
-for(const mutation of [false,true,'pending','relabelled'])test('the real automatic job entry serves a labelled job in hosted mode and cleans its slot, mutation='+mutation,async t=>{
+for(const mode of [false,true,'pending','relabelled','pending PR'])test('the real automatic job entry serves a labelled job in hosted mode and cleans its slot, mode='+mode,async t=>{
+ const mutation=mode==='pending PR'?false:mode;
  const {main}=await import('./control.mjs'),{GithubApp}=await import('./github-app.mjs'),{CITransport}=await import('./transport.mjs'),{LocalLeases}=await import('./leases.mjs'),{writeFileSync}=await import('node:fs');
  const config=await refusalPool(t),f=mutation?nightly():fixture(),get=f.api.get,events=[];let registered=false,completed=false;
  if(mutation)f.run.event='workflow_dispatch';
- if(mutation==='pending')f.run.status='pending';
+ if(mutation==='pending'||mode==='pending PR')f.run.status='pending';
  Object.assign(config,{host:'fixture.invalid',recipe:'/opt/waitron-disposable-fixture',repository:config.state,ci:{...policy,appEnv:config.state+'/app.env',appKey:config.state+'/app.pem'}});
  const file=config.state+'/config.json';writeFileSync(file,JSON.stringify(config));
  const override=(object,key,value)=>{const old=object[key];object[key]=value;t.after(()=>{object[key]=old;});};
@@ -2367,7 +2393,7 @@ test('shared capacity keeps the observation time from before worker waits',async
  assert.equal(JSON.parse(capacity).observedAt,start);
 });
 
-for(const mode of ['move','assigned','free','owned','recover','short','released','local-late','head','permission','main'])test(`full-pool overflow wiring handles ${mode}`,async t=>{
+for(const mode of ['move','pending first','assigned','free','owned','recover','short','released','local-late','head','permission','main'])test(`full-pool overflow wiring handles ${mode}`,async t=>{
  const {automaticTick}=await import('./control.mjs'),{LocalLeases}=await import('./leases.mjs'),{ciRequest}=await import('./ci-identity.mjs');
  const config=await refusalPool(t),f=fixture(),get=f.api.get,actions=[],served=[],errors=[];
  t.mock.method(console,'error',line=>errors.push(JSON.parse(line)));
@@ -2375,8 +2401,16 @@ for(const mode of ['move','assigned','free','owned','recover','short','released'
  if(mode!=='free')for(let slot=0;slot<6;slot++)new LocalLeases(config.state+'/ledger',{hostGeneration:'test',slots:6,slot})
   .reserveLocal(mode==='owned'&&slot===0?ciRequest('I',ci):{lane:'I',turn:'manual-'+slot,snapshot:'a'.repeat(64),argv:['true']});
  let value=mode==='recover'?'{"789":2}':'{}',jobReads=0,requests=0;const leases=new LocalLeases(config.state+'/ledger',{hostGeneration:'test',slots:6});
+ const pending={...f.run,id:788,status:'pending',created_at:new Date(Date.now()-240000).toISOString()};
+ const waiting={...f.jobs[0],id:900,run_id:788,name:'changes',labels:['self-hosted','dt-123-788-1-changes-1']};
  f.api.get=async path=>{
   requests++;
+  if(mode==='pending first'){
+   if(path.includes('/runs?')&&!path.includes('status='))return {total_count:2,workflow_runs:[f.run,pending]};
+   if(path.includes('/runs/788/')&&path.includes('/jobs?'))return {total_count:1,jobs:[waiting]};
+   if(path.endsWith('/runs/788')||path.endsWith('/runs/788/attempts/1'))return pending;
+   if(path.endsWith('/actions/jobs/900'))return waiting;
+  }
   if(path.endsWith('DISPOSABLE_TESTS_HEAD'))return {value:''};
   if(path.endsWith('DISPOSABLE_TESTS_HOSTED_ATTEMPTS'))return {value};
   if(path.endsWith('DISPOSABLE_TESTS_CAPACITY'))return {value:''};
@@ -2402,8 +2436,8 @@ for(const mode of ['move','assigned','free','owned','recover','short','released'
  f.api.post=async path=>{requests++;actions.push(path.split('/').at(-1));};
  const tick=automaticTick({configuration:'/fixture/config',config,api,transport:{healthy:async()=>true},runWorker:async ci=>{served.push(ci.jobId);return {code:0};}});
  if(mode==='permission')await assert.rejects(tick,error=>error.status===403);else await tick;
- assert.deepEqual(actions,mode==='move'?['cancel']:mode==='recover'?['force-cancel']:[]);
- assert.equal(value,['move','recover'].includes(mode)?'{"789":2}':'{}');
+ assert.deepEqual(actions,['move','pending first'].includes(mode)?['cancel']:mode==='recover'?['force-cancel']:[]);
+ assert.equal(value,['move','pending first','recover'].includes(mode)?'{"789":2}':'{}');
  assert.deepEqual(served,mode==='free'?[901,902,903,904,905]:[]);
  if(mode==='permission'){assert.equal(jobReads,0);assert.ok(errors.some(row=>row.event==='automatic-ci-capacity-pending'));}else assert.ok(jobReads>0);
  if(['move','recover','owned'].includes(mode))t.diagnostic(`${mode}: ${requests} API requests in the controlled full-pool tick`);

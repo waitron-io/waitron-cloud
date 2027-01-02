@@ -44,6 +44,9 @@ stays separate.
   list is short. A local regression also covers clearing a marker after its exact attempt
   finishes while its run still says queued. Observe that retirement on a controller running the
   stale-marker fix.
+- D854. After the next approved controller install, observe a queued server job
+  on a pending CI run. The local replay in `node --test scripts/disposable-tests/ci-auto.test.mjs`
+  supplies that run only in the newest 100. Check the live pickup separately.
 - A run omitted from GitHub's status lists and older than the newest 100 can still be
   missed, so the campaign's SERVER STUCK alarm stays. Use the
   [App inventory capture](../../deploy/disposable-tests/README.md#capture-the-controller-apps-ci-inventory)
