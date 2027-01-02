@@ -591,8 +591,10 @@ its jobs on the same pass, using the existing four run lists. It can cost extra
 job and pull request reads. Only a queued, unassigned job with the matching
 server label can start. Existing filtered observations win overlaps;
 completed history is excluded. This extra read is shared by the pass, and standalone
-pickup uses the same reader. Recovered runs also reach the existing stale-empty-run
-and obsolete-PR cleanup rules. Authentication and rate-limit refusals still stop the
+pickup uses the same reader. Waiting jobs on pending CI runs count toward
+the published server and hosted queues. Neither stale empty runs nor obsolete
+pull requests are cancelled by these cleanup checks while the run stays pending.
+Authentication and rate-limit refusals still stop the
 pass; other failed or malformed extra reads log
 `automatic-ci-recent-runs-pending` and leave filtered discovery available.
 A run omitted from the filtered lists and older than that recent page can still be
