@@ -4,7 +4,7 @@ const incidentKinds=['disconnected','snapshot_stale','verification_failed','publ
 export type IncidentKind=typeof incidentKinds[number];
 export interface ServiceAlert extends AccountNotification {
  incidentId:string;revision:number;venueId:string;issue:IncidentKind;state:'open'|'recovered';
- weekly?:true;lastContactAt?:string;venueName?:string;
+ liveBackup?:true;weekly?:true;lastContactAt?:string;venueName?:string;
  checkedAt?:string;hostname?:string;target?:string;notification?:'reminder';
 }
 export interface ServiceAlertMailer {sendServiceAlert(message:ServiceAlert,context?:EmailDeliveryContext):Promise<void|EmailDeliveryReceipt>;}
@@ -17,11 +17,13 @@ export function validServiceAlert(message:unknown):message is ServiceAlert {
  const m=message as Record<string,unknown>,uuid=(v:unknown)=>typeof v==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(v);
  const date=(v:unknown)=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
  if(!uuid(m.incidentId)||!uuid(m.venueId)||!Number.isSafeInteger(m.revision)||Number(m.revision)<=0||typeof m.issue!=='string'||!incidentKinds.includes(m.issue as IncidentKind)||typeof m.state!=='string'||!['open','recovered'].includes(m.state))return false;
- if(!Object.keys(m).every(k=>['email','locale','incidentId','revision','venueId','issue','state','checkedAt','notification','hostname','target','lastContactAt','venueName','weekly'].includes(k)))return false;
+ if(!Object.keys(m).every(k=>['email','locale','incidentId','revision','venueId','issue','state','checkedAt','notification','hostname','target','lastContactAt','venueName','weekly','liveBackup'].includes(k)))return false;
  if('weekly' in m&&(m.issue!=='snapshot_stale'||m.weekly!==true))return false;
  if('notification' in m&&(m.notification!=='reminder'||m.state!=='open'))return false;
  const issue=m.issue as IncidentKind,route=issue.endsWith('_route_failed'),stale=issue.endsWith('_probe_stale');
  if('venueName' in m&&(typeof m.venueName!=='string'||m.venueName.length>320||/[\r\n]/.test(m.venueName)))return false;
+ if('liveBackup' in m)return m.liveBackup===true&&issue==='verification_failed'
+  && !['notification','checkedAt','hostname','target','lastContactAt'].some(key=>key in m);
  if('lastContactAt' in m||'venueName' in m&&!m.weekly){
   return issue==='disconnected'&&m.state==='open'&&date(m.lastContactAt)
    && !['notification','checkedAt','hostname','target'].some(key=>key in m);

@@ -119,7 +119,7 @@ activation.
 
 ## Weekly and monthly copies (A2330)
 
-Built and checked locally: weekly warnings, the signed file check, the
+Built and checked locally: failed restore check emails, the signed file check, the
 [monthly copies and recovery from them](../waitron-integration-contract.md#weekly-backups-a2330-local-only), and a
 [command](../authenticated-captures.md#switch-a-restaurant-between-daily-and-weekly) that switches one restaurant to weekly
 and back. Do not use the command until the owner approves weekly backups. Before switching on either schedule:

@@ -24,7 +24,7 @@ async function diagnostic(client:PoolClient,accountId:string,installationId:stri
  const monitor=(await client.query(`SELECT m.checked_at,COALESCE(m.checked_at>clock_timestamp()-interval '5 minutes',false) AS fresh,
   EXISTS(SELECT 1 FROM installation_services s WHERE s.installation_id=$2 AND s.state<>'unconfigured' AND s.service<>'content_translation') AS enabled
   FROM (SELECT $1::uuid AS venue_id) target LEFT JOIN venue_monitors m ON m.venue_id=target.venue_id AND $3='test'`,[row.venue_id,installationId,row.environment])).rows[0];
- const incidents=(await client.query("SELECT kind,opened_at,changed_at FROM venue_incidents WHERE venue_id=$1 AND status='open' AND (kind NOT IN ('disconnected','snapshot_stale') OR $2<>'production') ORDER BY kind",[row.venue_id,row.environment])).rows;
+ const incidents=(await client.query("SELECT kind,opened_at,changed_at FROM venue_incidents WHERE venue_id=$1 AND status='open' AND $2<>'production' ORDER BY kind",[row.venue_id,row.environment])).rows;
  const remoteRows=(await client.query(`SELECT service.kind,r.status,r.checked_at,r.certificate_not_after,
   COALESCE(r.checked_at>clock_timestamp()-interval '5 minutes',false) AS fresh
   FROM (VALUES('public'::text),('staff'::text)) service(kind)

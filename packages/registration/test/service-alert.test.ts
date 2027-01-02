@@ -102,3 +102,19 @@ test('a restaurant without a name receives the time without an internal ID',()=>
  assert(!mail.text.includes(message.venueId));
  assert(mail.text.endsWith('Box status: https://cloud.example.test/account/venues#lang=en'));
 });
+
+test('Live backup mail names only the restaurant and links to the account',()=>{
+ const alert={...message,issue:'verification_failed',liveBackup:true};
+ assert(validServiceAlert(alert));
+ for(const patch of [{liveBackup:false},{issue:'snapshot_stale'},{notification:'reminder'},{venueName:'Blue\nGreen'},{lastContactAt:checkedAt}]){
+  assert(!validServiceAlert({...alert,...patch}));
+ }
+ for(const locale of ['en','es'] as const)for(const state of ['open','recovered'] as const){
+  const mail=accountMail(new URL('https://cloud.example.test'),'service_alert',{...alert,state,locale});
+  assert(mail.text.includes(locale==='en'?'your restaurant':'tu restaurante'));
+  assert(mail.text.endsWith('https://cloud.example.test/account'));
+  assert(!mail.text.includes(message.venueId));
+  if(state==='open')assert(mail.text.includes(locale==='en'?'Your box will try':'Tu servidor intentará'));
+  else assert.match(mail.subject,locale==='en'?/passed/:/ha superado/);
+ }
+});

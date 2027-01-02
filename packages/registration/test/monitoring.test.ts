@@ -699,8 +699,8 @@ async function scan(){
  await due();
  assert.equal(await monitor.runOnce(),true);
 }
-async function sendBoxMail(enabled=true,weeklyBackupAlerts=false){
- const worker=new EmailWorker(db.pool,db.outbox,createLocalAccountMailer({port:Number(process.env.MAILPIT_TEST_SMTP_PORT)}),{silentBoxAlerts:enabled,weeklyBackupAlerts});
+async function sendBoxMail(enabled=true){
+ const worker=new EmailWorker(db.pool,db.outbox,createLocalAccountMailer({port:Number(process.env.MAILPIT_TEST_SMTP_PORT)}),{silentBoxAlerts:enabled});
  for(let n=0;n<10&&await worker.runOnce();n++);
 }
 test('live box settings reads for a day keep it connected without renewal',async()=>{
@@ -875,115 +875,90 @@ test('monitor command records only successful public checks',async()=>{
  }
 });
 
-async function liveWeekly(hours:number){
+async function liveCopies(schedule='daily'){
  await liveBox(0);
- monitor=new MonitorWorker(db.pool,db.outbox,monitorConfigFromEnv({CLOUD_SILENT_BOX_ALERTS:'1',CLOUD_WEEKLY_BACKUP_ALERTS:'1'}));
- await db.pool.query(`UPDATE installation_services SET state='ready',configuration='{"schedule":"weekly"}'
-  WHERE service='retained_snapshots' AND installation_id=$1`,[venue.installationId]);
- const id=await snapshot('pending',hours*3600);
- await checkSnapshot(id,false,true);
+ await db.pool.query("UPDATE installation_services SET state='ready',configuration=$2 WHERE service='retained_snapshots' AND installation_id=$1",[venue.installationId,{schedule}]);
+}
+async function liveCheck(seconds:number,invalid=true){
+ const id=await snapshot('pending',seconds);
+ await checkSnapshot(id,invalid,true);
  return id;
 }
-async function renewal(hours:number){
- await db.pool.query(`INSERT INTO security_audit_events(occurred_at,organisation_id,venue_id,event_type,actor_kind,actor_id,subject_kind,subject_id,source_id)
-  VALUES(clock_timestamp()-$4*interval '1 hour',$1,$2,'installation.credentials_renewed','installation',$3,'installation',$3,gen_random_uuid())`,
- [owner.organisationId,venue.venueId,venue.installationId,hours]);
+async function warning(){
+ await scan();
+ assert.deepEqual(await kinds(),[]);
+ await db.pool.query("UPDATE venue_monitors SET failure_since=failure_since-interval '301 seconds'");
+ await scan();
+ assert.deepEqual(await kinds(),['verification_failed']);
 }
-test('live weekly warning waits through holidays and a day after late renewal, then survives silence until a pass',async()=>{
+for(const schedule of ['daily','weekly'])test('Live restore failure warns once and recovers only on a later pass, '+schedule,async()=>{
  const email=randomUUID()+'@example.test';
  await db.pool.query('UPDATE cloud_credentials SET email=$1',[email]);
- const id=await liveWeekly(191);
- await db.pool.query("UPDATE venue_monitors SET snapshot_since=now()-interval '12 days'");
- await db.pool.query('UPDATE backup_verification_policy SET revision=revision+1');
- await renewal(50);await scan();
- assert.deepEqual(await kinds(),[]);
- await db.pool.query("UPDATE backup_points SET captured_at=now()-interval '230 hours' WHERE id=$1",[id]);
- await renewal(23);await scan();
- assert.deepEqual(await kinds(),[]);
- await renewal(25);await contact(901);await scan();
- assert.deepEqual(await kinds(),[]);
- await contact(0);await scan();await scan();
- assert.deepEqual(await kinds(),['snapshot_stale']);
- assert.equal((await alerts()).length,1);
- await contact(901);await scan();await sendBoxMail(true,true);
- assert.equal((await alerts())[0].status,'sent');
- const warning=await captured(process.env.MAILPIT_TEST_URL!,'Waitron Cloud: a venue needs attention',email);
- assert.match(warning.Text,/Blue/);
- assert.match(warning.Text,/last eight days/);
- const fresh=await snapshot('pending');
+ await liveCopies(schedule);
+ await liveCheck(400);
+ await warning();
+ assert.deepEqual((await alerts()).map(a=>a.status),['pending']);
+ const bad=await liveCheck(200);
  await scan();
- assert.deepEqual(await kinds(),['snapshot_stale']);
- assert.equal((await alerts()).length,1);
- assert.equal((await db.pool.query('SELECT reminder_seconds FROM venue_alert_episodes')).rows[0].reminder_seconds,0);
- await checkSnapshot(fresh,false,true);
- await scan();await scan();await sendBoxMail(true,true);
- assert.deepEqual(await kinds(),[]);
- assert.deepEqual((await alerts()).map(r=>r.status),['sent','sent']);
- const recovery=await captured(process.env.MAILPIT_TEST_URL!,'Waitron Cloud: venue check recovered',email);
- assert.match(recovery.Text,/Blue/);
-});
-
-for(const change of ['daily','fresh copy'])test('live weekly delivery cancelled after '+change,async()=>{
- await liveWeekly(230);await renewal(25);await scan();
- assert.equal((await alerts()).length,1);
- if(change==='daily')await db.pool.query("UPDATE installation_services SET configuration='{}' WHERE service='retained_snapshots'");
- else await checkSnapshot(await snapshot('pending'),false,true);
- await sendBoxMail(true,true);
- assert.equal((await alerts())[0].status,'cancelled');
-});
-
-test('live weekly replacement inherits the old copy age but gets its own warning',async()=>{
- const id=await liveWeekly(230);await renewal(25);await scan();
- assert.deepEqual(await kinds(),['snapshot_stale']);
- const next=await transaction(db.pool,c=>insertVenueInstallation(c,venue.venueId,randomUUID(),venue.installationId));
- assert.deepEqual(await kinds(),[]);
- assert.equal((await alerts())[0].status,'cancelled');
- venue.installationId=next.id;
- await db.pool.query(`UPDATE installation_services SET state='ready',configuration='{"schedule":"weekly"}'
-  WHERE service='retained_snapshots' AND installation_id=$1`,[next.id]);
- await contact(0);await scan();
- assert.deepEqual(await kinds(),[]);
- await db.pool.query("UPDATE backup_points SET captured_at=now()-interval '191 hours' WHERE id=$1",[id]);
- await renewal(25);await scan();
- assert.deepEqual(await kinds(),[]);
- await db.pool.query("UPDATE backup_points SET captured_at=now()-interval '230 hours' WHERE id=$1",[id]);
- await scan();await sendBoxMail(true,true);
- assert.deepEqual((await alerts()).map(r=>r.status),['cancelled','sent']);
-});
-
-for(const reason of ['switch off','revoked','ordered pass'])test('live weekly incident stays closed for '+reason,async()=>{
- await liveWeekly(230);await renewal(25);
- if(reason==='switch off')monitor=new MonitorWorker(db.pool,db.outbox);
- if(reason==='revoked')await db.pool.query('UPDATE installations SET revoked_at=now()');
- if(reason==='ordered pass'){
-  const recent=await snapshot('pending');
-  await checkSnapshot(recent,false,true);
-  await order(recent);
- }
- await scan();
- assert.deepEqual(await kinds(),[]);
-});
-
-test('live weekly recheck keeps an earlier pass through uncertainty but not an invalid result',async()=>{
  const {admitPointFixture}=await import('../../backups/test/fixtures/verification.ts');
- await liveWeekly(268);await renewal(50);
- const recent=await snapshot('pending',100*3600);
- await checkSnapshot(recent,false,true);
+ await admitPointFixture(db.pool,bad,'unavailable','deadline',true);
+ await scan();
+ await checkSnapshot(bad,false,true);
+ await liveCheck(300,false);
+ await scan();
+ assert.deepEqual(await kinds(),['verification_failed']);
+ await order(bad);await scan();
+ await snapshot('pending',100);await sendBoxMail();
+ assert.deepEqual((await alerts()).map(a=>a.status),['sent']);
+ const mail=await captured(process.env.MAILPIT_TEST_URL!,'Waitron Cloud can’t restore this backup',email);
+ assert.match(mail.Text,/from Blue failed its restore check/);
+ assert.equal((await db.pool.query('SELECT reminder_seconds FROM venue_alert_episodes')).rows[0].reminder_seconds,0);
+ await liveCheck(50,false);await scan();await scan();
+ await snapshot('pending');await sendBoxMail();
+ assert.deepEqual((await alerts()).map(a=>a.status),['sent','sent']);
+ const recovery=await captured(process.env.MAILPIT_TEST_URL!,'A newer backup passed its restore check',email);
+ assert.match(recovery.Text,/newer backup from Blue/);
  await db.pool.query('UPDATE backup_verification_policy SET revision=revision+1');
- await admitPointFixture(db.pool,recent,'unavailable','deadline',true);
- await scan();
- assert.deepEqual(await kinds(),[]);
- assert.equal((await alerts()).length,0);
- await checkSnapshot(recent,true,true);
- await admitPointFixture(db.pool,recent,'unavailable','deadline',true);
- await scan();
- assert.deepEqual(await kinds(),['snapshot_stale']);
+ await look();
+ assert.deepEqual(await kinds(),[],'a checker change is not a new failure');
+});
+for(const change of ['pass','opt out','sender off','unconfigured'])test('Live restore warning cancelled before delivery after '+change,async()=>{
+ await liveCopies();await liveCheck(10);await warning();
+ if(change==='pass')await liveCheck(0,false);
+ if(change==='opt out')await db.pool.query('UPDATE account_alert_preferences SET enabled=false');
+ if(change==='unconfigured')await db.pool.query("UPDATE installation_services SET state='unconfigured'");
+ await sendBoxMail(change!=='sender off');
+ assert.deepEqual((await alerts()).map(a=>a.status),['cancelled']);
+ await liveCheck(0,false);await scan();
  assert.equal((await alerts()).length,1);
+});
+for(const live of [true,false])test('Live restore warning starts afresh after '+(live?'replacement':'Go live'),async()=>{
+ if(live){await liveCopies();await liveCheck(10);}
+ else{await watchCopies();await checked(1,true);}
+ await warning();
+ const next=await transaction(db.pool,c=>insertVenueInstallation(c,venue.venueId,randomUUID(),venue.installationId));
+ venue.installationId=next.id;
+ await liveCopies();await scan();
+ assert.deepEqual(await kinds(),[]);
+ await liveCheck(0);await warning();await sendBoxMail();
+ assert.deepEqual((await alerts()).map(a=>a.status),['cancelled','sent']);
+});
+test('Live restore checks ignore inconclusive results and disabled monitoring',async()=>{
+ await liveCopies();
+ const {admitPointFixture}=await import('../../backups/test/fixtures/verification.ts');
+ const id=await snapshot('pending');
+ await db.pool.query("UPDATE backup_points SET modules='{\"core\":1}' WHERE id=$1",[id]);
+ await admitPointFixture(db.pool,id,'unavailable','deadline',true);
+ await scan();
+ assert.equal((await db.pool.query('SELECT failure_since FROM venue_monitors')).rows[0].failure_since,null);
+ monitor=new MonitorWorker(db.pool,db.outbox);
+ await liveCheck(0);await scan();
+ assert.equal((await db.pool.query('SELECT failure_since FROM venue_monitors')).rows[0].failure_since,null);
 });
 
 const oneHost=monitorConfigFromEnv({CLOUD_SKIP_TEST_ALERTS:'1',CLOUD_SILENT_BOX_ALERTS:'1'});
 test('Only silent restaurants get alerts even when weekly copies are overdue',async()=>{
- await liveWeekly(230);await renewal(25);
+ await liveCopies('weekly');await liveCheck(230*3600,false);
  monitor=new MonitorWorker(db.pool,db.outbox,oneHost);
  await scan();
  assert.deepEqual(await kinds(),[]);
@@ -1005,13 +980,6 @@ for(const silentBoxAlerts of [true,false])test('skip Preparation with silent war
  while(await sender.runOnce()){}
  assert.equal((await alerts())[0].status,'cancelled');
 });
-test('Cancel queued alerts before the next scan when weekly warnings are off',async()=>{
- await liveWeekly(230);await renewal(25);await scan();
- assert.equal((await alerts()).length,1);
- await sendBoxMail();
- assert.equal((await alerts())[0].status,'cancelled');
-});
-
 for(const live of [true,false])test('one-host sender '+(live?'sends a silent box warning':'cancels a Preparation warning'),async()=>{
  await deliver();
  if(live)await liveBox(7201);

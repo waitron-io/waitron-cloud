@@ -73,6 +73,8 @@ Keep the results on the machine. A blank contact time means Cloud has no recorde
 compose() { docker compose --env-file "$HOME/.config/waitron-one-host/.env" -f deploy/one-host/compose.yaml "$@"; }
 compose exec -T postgres psql -U cloud -d cloud <<'SQL'
 SELECT v.id, v.display_name, i.last_contact_at, c.email,
+       EXISTS (SELECT 1 FROM backup_points b JOIN backup_point_qualification q ON q.point_id=b.id
+               WHERE b.installation_id=i.id AND b.kind='snapshot' AND q.current_verification='failed') AS failed_check,
        c.email_verified_at IS NOT NULL AS verified,
        a.disabled_at IS NULL AS enabled, p.enabled IS NOT FALSE AS alerts
 FROM venues v
@@ -90,12 +92,14 @@ The email profile also starts the monitor. **Before enabling warnings on an exis
 check who owns every Live venue against the [pilot permission](../../docs/production-email-implementation.md#what-the-owner-allowed).
 The signup address does not restrict service alerts. Verified owners without a saved preference
 qualify too. Stop if anyone outside the permission could receive mail. Check the last contact
-of each current box. If any is already silent, stop and ask the owner before switching on.
+of each current box and review any failed restore checks. The same switch enables
+[backup warnings and recovery emails](../../docs/local-monitoring.md#when-a-live-backup-fails-its-restore-check).
+If a box is already silent or has failed checks, stop and ask the owner before switching on.
 Even a box silent for months can trigger a warning. Keep at least 14 days of
 `registrationOperations` plus the longest break you want Cloud to recognise.
 
 Start the account and proxy with the sender first. Check public readiness from the monitor's
-network before starting its loop. Expect `ready`. Keep weekly backup warnings off.
+network before starting its loop. Expect `ready`. Keep weekly backups off.
 
 ```sh
 compose up -d --wait --wait-timeout 90 account proxy email-worker

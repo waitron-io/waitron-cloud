@@ -1,26 +1,18 @@
 import type {Pool,PoolClient} from 'pg';
 import type {EmailOutbox} from './email-outbox.ts';
 import type {IncidentKind,ServiceAlert} from './service-alert.ts';
-import {lastWeeklyPassSql,monitoredCopySql,monitoredResultSql} from './deleted-copies.ts';
+import {liveFailureSql,monitoredCopySql,monitoredResultSql} from './deleted-copies.ts';
 import {validatedMonitorConfig} from './monitor-config.ts';
 import {transaction} from './transaction.ts';
-type AlertEvidence = Pick<ServiceAlert,'weekly'|'checkedAt'|'hostname'|'target'|'lastContactAt'|'venueName'>;
-export interface MonitorConfig {silentBoxAlerts?:boolean;weeklyBackupAlerts?:boolean;skipTestAlerts?:boolean;probeStaleSeconds?:number;quietSeconds?:number;reminderSeconds?:number}
+type AlertEvidence = Pick<ServiceAlert,'weekly'|'liveBackup'|'checkedAt'|'hostname'|'target'|'lastContactAt'|'venueName'>;
+export interface MonitorConfig {silentBoxAlerts?:boolean;skipTestAlerts?:boolean;probeStaleSeconds?:number;quietSeconds?:number;reminderSeconds?:number}
 export class MonitorWorker {
- readonly #silentBoxAlerts:boolean;
- readonly #weeklyBackupAlerts:boolean;
- readonly #skipTestAlerts:boolean;
- readonly #pool:Pool;readonly #outbox:EmailOutbox;readonly #probeStaleSeconds:number;readonly #quietSeconds:number;readonly #reminderSeconds:number;
+ readonly #pool:Pool;readonly #outbox:EmailOutbox;readonly #options:ReturnType<typeof validatedMonitorConfig>;
  constructor(pool:Pool,outbox:EmailOutbox,config:MonitorConfig={}){
-  const options=validatedMonitorConfig(config);
-  this.#silentBoxAlerts=options.silentBoxAlerts===true;
-  this.#weeklyBackupAlerts=this.#silentBoxAlerts&&options.weeklyBackupAlerts===true;
-  this.#skipTestAlerts=options.skipTestAlerts===true;
-  this.#pool=pool;this.#outbox=outbox;this.#probeStaleSeconds=options.probeStaleSeconds;
-  this.#quietSeconds=options.quietSeconds;this.#reminderSeconds=options.reminderSeconds;
+  this.#pool=pool;this.#outbox=outbox;this.#options=validatedMonitorConfig(config);
  }
  async schedule(ready=false){
-  if(this.#silentBoxAlerts&&ready)await this.#pool.query(`INSERT INTO cloud_listening(id,listening_since,checked_at)
+  if(this.#options.silentBoxAlerts&&ready)await this.#pool.query(`INSERT INTO cloud_listening(id,listening_since,checked_at)
    VALUES(true,statement_timestamp(),statement_timestamp())
    ON CONFLICT(id) DO UPDATE SET checked_at=excluded.checked_at,
    listening_since=CASE WHEN cloud_listening.checked_at>=excluded.checked_at-interval '10 minutes'
@@ -32,14 +24,14 @@ export class MonitorWorker {
     AND EXISTS(SELECT 1 FROM installation_services s WHERE s.installation_id=i.id AND s.state<>'unconfigured' AND s.service<>'content_translation'))
     OR ($1 AND v.environment='production' AND i.last_contact_at IS NOT NULL))
     AND NOT EXISTS(SELECT 1 FROM venue_monitors m WHERE m.venue_id=i.venue_id)
-   ORDER BY i.venue_id LIMIT 100 ON CONFLICT DO NOTHING`,[this.#silentBoxAlerts,this.#skipTestAlerts]);return result.rowCount??0;
+   ORDER BY i.venue_id LIMIT 100 ON CONFLICT DO NOTHING`,[this.#options.silentBoxAlerts,!!this.#options.skipTestAlerts]);return result.rowCount??0;
  }
  async runOnce(){
   let retryVenue:string|undefined;
   try{return await transaction(this.#pool,async client=>{
    const monitor=(await client.query(`SELECT * FROM venue_monitors m WHERE next_check_at<=clock_timestamp()
     AND (NOT $1 OR EXISTS(SELECT 1 FROM venues v WHERE v.id=m.venue_id AND v.environment='production'))
-    ORDER BY next_check_at,venue_id LIMIT 1 FOR UPDATE SKIP LOCKED`,[this.#skipTestAlerts])).rows[0];
+    ORDER BY next_check_at,venue_id LIMIT 1 FOR UPDATE SKIP LOCKED`,[!!this.#options.skipTestAlerts])).rows[0];
    if(!monitor)return false;retryVenue=monitor.venue_id;
    // Lifecycle configuration and revocation take this installation lock before changing services.
    const installation=(await client.query(`SELECT i.*,v.environment,to_jsonb(v)->>'display_name' AS display_name,to_jsonb(v)->>'venue_kind' AS venue_kind
@@ -55,15 +47,18 @@ export class MonitorWorker {
    const active=installation&&installation.environment==='test'&&installation.venue_kind!=='demo'&&!installation.revoked_at&&services.length>0;
    const snapshots=active&&services.includes('retained_snapshots');
    const contactSince:Date|null=active?(monitor.contact_since??now):null;
-   const liveWeekly=this.#weeklyBackupAlerts&&installation.environment==='production'&&weekly&&!installation.revoked_at;
-   const snapshotSince:Date|null=snapshots||liveWeekly?(monitor.snapshot_since??now):null;
+   const live=!!this.#options.silentBoxAlerts&&installation.environment==='production'&&!installation.revoked_at&&services.includes('retained_snapshots');
+   const failure=live?(await client.query(liveFailureSql('$1','$2'),[installation.id,monitor.failure_point_id])).rows[0]:undefined;
+   const snapshotSince:Date|null=snapshots?(monitor.snapshot_since??now):null;
    const latest=snapshots?(await client.query(`SELECT p.id,COALESCE(q.current_verification,'pending') AS verification,
      EXISTS(SELECT 1 FROM backup_points f WHERE f.id=$2 AND f.ordered_at IS NOT NULL) AS failure_ordered
     FROM backup_points p LEFT JOIN backup_point_qualification q ON q.point_id=p.id WHERE p.venue_id=$1 AND p.kind='snapshot' AND ${monitoredCopySql('p')} ORDER BY p.captured_at DESC,p.id DESC LIMIT 1`,[monitor.venue_id,monitor.failure_point_id])).rows[0]:undefined;
    const verified:Date|undefined=snapshots?(await client.query(`SELECT max(p.captured_at) AS captured_at FROM backup_points p JOIN backup_point_qualification q ON q.point_id=p.id WHERE p.venue_id=$1 AND ${monitoredResultSql('p')}='verified'`,[monitor.venue_id])).rows[0].captured_at:undefined;
-   const failurePoint=latest?.verification==='failed'?latest.id:null;
-   // The owner deleting the failed copy does not start the wait again for the failed one under it.
-   const failureSince:Date|null=failurePoint?(monitor.failure_point_id===failurePoint||latest.failure_ordered?monitor.failure_since??now:now):null;
+   const failurePoint=live?failure?.id:latest?.verification==='failed'?latest.id:null;
+   // A remembered Live failure without a start time has already recovered.
+   const same=monitor.failure_point_id===failurePoint;
+   const failureSince:Date|null=!failurePoint||failure?.recovered?null:same?monitor.failure_since:
+    live||latest.failure_ordered?monitor.failure_since??now:now;
    const old=(date:Date,seconds:number)=>now.getTime()-date.getTime()>=seconds*1000;
    const remoteConfigured=active&&services.includes('remote_access');
    const remote=remoteConfigured?(await client.query('SELECT venue_id FROM remote_placements WHERE installation_id=$1 AND venue_id=$2',[installation.id,monitor.venue_id])).rows[0]:undefined;
@@ -72,7 +67,7 @@ export class MonitorWorker {
     FROM remote_hostnames h LEFT JOIN remote_probe_observations o ON o.venue_id=h.venue_id AND o.service=h.kind AND o.hostname=h.hostname
       AND o.installation_id=$1 AND o.configuration_revision=$3 WHERE h.venue_id=$2`,[installation.id,monitor.venue_id,installation.configuration_revision])).rows:[];
    const checks=(['public','staff'] as const).map(service=>{
-    const observation=names.find(row=>row.kind===service),fresh=!!observation?.checked_at&&!old(observation.checked_at,this.#probeStaleSeconds)&&observation.checked_at.getTime()<=now.getTime()+60000;
+    const observation=names.find(row=>row.kind===service),fresh=!!observation?.checked_at&&!old(observation.checked_at,this.#options.probeStaleSeconds)&&observation.checked_at.getTime()<=now.getTime()+60000;
     const custom=!!observation&&observation.hostname!==observation.assigned_hostname;
     const moved=custom&&!!observation.record_moved_at;
     const ready=fresh&&observation.status==='healthy'&&!moved&&
@@ -86,22 +81,13 @@ export class MonitorWorker {
     await client.query(`UPDATE installation_services SET state=$2 WHERE installation_id=$1 AND service='remote_access'
      AND state IN ('provisioning','ready') AND state<>$2`,[installation.id,state]);
    }
-   if(installation.environment==='production')await this.#silentBox(client,installation,now,monitor.checked_at);
+   const venueName=installation.display_name?.trim().replace(/[\r\n]+/g,' ');
+   const label=venueName?{venueName}:{};
+   if(installation.environment==='production')await this.#silentBox(client,installation,now,monitor.checked_at,label);
    else await this.#transition(client,installation.id,monitor.venue_id,'disconnected',!!active,!!active&&old(installation.last_contact_at??contactSince,900),now);
-   if(liveWeekly){
-    const last=(await client.query(`SELECT ${lastWeeklyPassSql('$1')} AS passed`,[monitor.venue_id])).rows[0].passed??snapshotSince;
-    const late=old(last,8*86400);
-    // Contact gates only opening. Losing it is not evidence that a backup passed.
-    const mayOpen=late&&installation.last_contact_at&&!old(installation.last_contact_at,900)&&
-     (await client.query(`SELECT 1 FROM security_audit_events e JOIN venues v ON v.id=e.venue_id AND v.organisation_id=e.organisation_id
-      WHERE v.id=$1 AND e.event_type='installation.credentials_renewed' AND e.subject_id=$2
-      AND e.occurred_at>$3::timestamptz+interval '8 days' AND e.occurred_at<$4::timestamptz-interval '1 day' LIMIT 1`,
-      [monitor.venue_id,installation.id,last,now])).rowCount;
-    const venueName=installation.display_name?.trim().replace(/[\r\n]+/g,' ');
-    if(!late||mayOpen)await this.#transition(client,installation.id,monitor.venue_id,'snapshot_stale',true,late,now,
-     {weekly:true,...(venueName?{venueName}:{})},true);
-   }else await this.#transition(client,installation.id,monitor.venue_id,'snapshot_stale',!!snapshots,!!snapshots&&old(verified??snapshotSince!,weekly?8*86400:172800),now,weekly?{weekly:true}:{});
-   await this.#transition(client,installation.id,monitor.venue_id,'verification_failed',!!snapshots,!!failureSince&&old(failureSince,300),now);
+   await this.#transition(client,installation.id,monitor.venue_id,'snapshot_stale',!!snapshots,!!snapshots&&old(verified??snapshotSince!,weekly?8*86400:172800),now,weekly?{weekly:true}:{});
+   await this.#transition(client,installation.id,monitor.venue_id,'verification_failed',!!snapshots||live,!!failureSince&&old(failureSince,300),now,
+    live?{liveBackup:true,...label}:{});
    for(const {service,observation,fresh,custom,moved} of checks){
     const checkedAt=observation?.checked_at?.toISOString();
     await this.#transition(client,installation.id,monitor.venue_id,`${service}_route_failed`,!!remote&&fresh,!!remote&&fresh&&observation.status==='failed',now,checkedAt?{checkedAt}:{});
@@ -120,10 +106,10 @@ export class MonitorWorker {
    throw error;
   }
  }
- async #silentBox(client:PoolClient,box:{id:string;venue_id:string;display_name:string|null;revoked_at:Date|null;last_contact_at:Date|null},now:Date,checked:Date|null){
+ async #silentBox(client:PoolClient,box:{id:string;venue_id:string;revoked_at:Date|null;last_contact_at:Date|null},now:Date,checked:Date|null,label:AlertEvidence){
   const last=box.last_contact_at;
   const previous=(await client.query("SELECT status,opened_at FROM venue_incidents WHERE venue_id=$1 AND kind='disconnected'",[box.venue_id])).rows[0];
-  const enabled=this.#silentBoxAlerts&&!box.revoked_at&&last;
+  const enabled=this.#options.silentBoxAlerts&&!box.revoked_at&&last;
   // Contact may resume and stop again between two scans. A switch change alone never starts a new silence.
   if(previous&&enabled&&last<=previous.opened_at)return;
   if(previous?.status==='open')await this.#transition(client,box.id,box.venue_id,'disconnected',false,false,now);
@@ -142,11 +128,10 @@ export class MonitorWorker {
     FROM installation_operations WHERE installation_id=$1
     AND created_at BETWEEN $2::timestamptz-interval '336 hours' AND $3::timestamptz) history`,[box.id,last,now,listening])).rows[0];
   if(!due)return;
-  const venueName=box.display_name?.trim().replace(/[\r\n]+/g,' ');
   await this.#transition(client,box.id,box.venue_id,'disconnected',true,true,now,
-   {lastContactAt:last.toISOString(),...(venueName?{venueName}:{})});
+   {lastContactAt:last.toISOString(),...label});
  }
- async #transition(client:PoolClient,installationId:string,venueId:string,kind:IncidentKind,enabled:boolean,bad:boolean,now:Date,evidence:AlertEvidence={},once=!!evidence.lastContactAt){
+ async #transition(client:PoolClient,installationId:string,venueId:string,kind:IncidentKind,enabled:boolean,bad:boolean,now:Date,evidence:AlertEvidence={},once=!!(evidence.liveBackup||evidence.lastContactAt)){
   const previous=(await client.query('SELECT * FROM venue_incidents WHERE venue_id=$1 AND kind=$2',[venueId,kind])).rows[0];
   const status=!enabled?'suppressed':bad?'open':'recovered';
   if(!previous&&status!=='open')return;
@@ -158,12 +143,12 @@ export class MonitorWorker {
    const obsolete=(await client.query("SELECT id FROM venue_alert_episodes WHERE incident_id=$1 AND status<>'suppressed' ORDER BY opening_revision FOR UPDATE",[row.id])).rows;
    for(const old of obsolete)await suppressAlertEpisode(client,old.id,now);
    const episode=(await client.query(`INSERT INTO venue_alert_episodes(incident_id,installation_id,opening_revision,opened_at,quiet_seconds,reminder_seconds,opening_due_at,status)
-    VALUES($1,$2,$3,$4,$5,$6,$4::timestamptz+$5::integer*interval '1 second','open') RETURNING *`,[row.id,installationId,row.revision,row.opened_at,once?0:this.#quietSeconds,once?0:this.#reminderSeconds])).rows[0];
+    VALUES($1,$2,$3,$4,$5,$6,$4::timestamptz+$5::integer*interval '1 second','open') RETURNING *`,[row.id,installationId,row.revision,row.opened_at,once?0:this.#options.quietSeconds,once?0:this.#options.reminderSeconds])).rows[0];
    const recipients=await this.#eligible(client,venueId,kind,installationId);
    for(let offset=0;offset<recipients.length;offset+=100){
     const accounts=recipients.slice(offset,offset+100).map(r=>r.id);
     await client.query(`INSERT INTO venue_alert_recipients(episode_id,account_id,reminder_status,recovery_status)
-     SELECT $1,id,$3,'waiting' FROM unnest($2::uuid[]) id`,[episode.id,accounts,once||this.#reminderSeconds===0?'cancelled':'waiting']);
+     SELECT $1,id,$3,'waiting' FROM unnest($2::uuid[]) id`,[episode.id,accounts,once||this.#options.reminderSeconds===0?'cancelled':'waiting']);
    }
   }
   const episode=(await client.query(`SELECT * FROM venue_alert_episodes WHERE incident_id=$1 AND ($2::integer IS NULL OR opening_revision=$2) ORDER BY opening_revision DESC LIMIT 1 FOR UPDATE`,[row.id,status==='open'?row.revision:null])).rows[0];
@@ -240,12 +225,12 @@ export class MonitorWorker {
    WHERE v.id=$1 AND m.is_owner AND a.disabled_at IS NULL AND c.email_verified_at IS NOT NULL AND p.enabled IS NOT FALSE
     AND n.revoked_at IS NULL AND n.superseded_by IS NULL
     AND ($4::uuid IS NULL OR EXISTS(SELECT 1 FROM venue_alert_recipients r WHERE r.episode_id=$4 AND r.account_id=a.id))
-    AND ((v.environment='production' AND $2 IN ('disconnected','snapshot_stale') AND $5) OR (v.environment='test'
+    AND ((v.environment='production' AND $2 IN ('disconnected','verification_failed') AND $5) OR (v.environment='test'
     AND EXISTS(SELECT 1 FROM installation_services s WHERE s.installation_id=n.id AND s.state<>'unconfigured' AND s.service<>'content_translation'
      AND ($2='disconnected' OR ($2 IN ('snapshot_stale','verification_failed') AND s.service='retained_snapshots')
       OR ($2 IN ('public_route_failed','staff_route_failed','public_probe_stale','staff_probe_stale','public_record_moved','staff_record_moved') AND s.service='remote_access'
        AND EXISTS(SELECT 1 FROM remote_placements rp JOIN remote_hostnames h ON h.venue_id=rp.venue_id WHERE rp.installation_id=n.id AND rp.venue_id=v.id
-        AND h.kind=CASE WHEN $2 LIKE 'public_%' THEN 'public' ELSE 'staff' END)))))) ORDER BY a.id`,[venueId,kind,installationId,episodeId??null,kind==='snapshot_stale'?this.#weeklyBackupAlerts:this.#silentBoxAlerts])).rows;
+        AND h.kind=CASE WHEN $2 LIKE 'public_%' THEN 'public' ELSE 'staff' END)))))) ORDER BY a.id`,[venueId,kind,installationId,episodeId??null,this.#options.silentBoxAlerts])).rows;
  }
  async #enqueue(client:PoolClient,row:{id:string;revision:number;venue_id:string;kind:IncidentKind},episodeId:string,recipients:{id:string;email:string;locale:'en'|'es'}[],state:'open'|'recovered',evidence:AlertEvidence,notification?:'reminder'){
   for(let offset=0;offset<recipients.length;offset+=100){
@@ -278,10 +263,10 @@ async function cancelEpisodeMail(client:PoolClient,episodeId:string,openOnly:boo
  }
 }
 export async function resetInstallationMonitor(client:PoolClient,venueId:string){
- const kinds=['disconnected'];
+ const kinds=['disconnected','verification_failed'];
  if((await client.query("SELECT 1 FROM venues WHERE id=$1 AND environment='production'",[venueId])).rowCount)kinds.push('snapshot_stale');
  // A monitor already holding the old installation can finish its venue foreign-key checks; later monitors skip this installation lock.
- await client.query("UPDATE venue_monitors SET checked_at=NULL,contact_since=clock_timestamp(),next_check_at=clock_timestamp() WHERE venue_id=$1",[venueId]);
+ await client.query("UPDATE venue_monitors SET checked_at=NULL,failure_point_id=NULL,failure_since=NULL,contact_since=clock_timestamp(),next_check_at=clock_timestamp() WHERE venue_id=$1",[venueId]);
  await client.query("UPDATE venue_incidents SET status='suppressed',revision=revision+1,changed_at=clock_timestamp() WHERE venue_id=$1 AND kind=ANY($2) AND status='open'",[venueId,kinds]);
  const episodes=(await client.query(`SELECT e.id FROM venue_alert_episodes e JOIN venue_incidents i ON i.id=e.incident_id WHERE i.venue_id=$1 AND i.kind=ANY($2) AND e.status<>'suppressed' ORDER BY e.opening_revision FOR UPDATE OF e`,[venueId,kinds])).rows;
  const now:Date=(await client.query('SELECT clock_timestamp() AS now')).rows[0].now;
