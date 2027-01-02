@@ -2,8 +2,25 @@
 
 Read the matching entry before you change a test. A new matching failure joins its entry, with
 the original assertions, limits and cleanup checks preserved. A passing rerun explains nothing.
-Longer investigations have their own files, linked from the
-[backlog](../backlog.md#ci-and-test-failures-without-a-known-cause).
+Return to the [backlog](../backlog.md#ci-and-test-failures-without-a-known-cause).
+
+## Where to start when a failure recurs
+
+| Area | What is unexplained |
+| --- | --- |
+| Tests on PostgreSQL | [Migration setup timeouts](worker-scheduling.md#migration-setup-timeout-remains-unexplained-d530) on registration shards 1, 2, 3 and 5 (D530), the [operations scale test](#operations-scale-test-timeout), and [local handles, capacity and fixture timing](package-ci-runtime.md#other-fixture-causes-still-unknown). |
+| Email in tests | Missing [portal and account reset emails, and two five-second Mailpit sends](mail-capture.md), and the [portal journey failure](mail-capture.md#portal-journey-failure-at-journeytestts68). |
+| Authenticator browser test | The Spanish dark desktop case in `authenticator-browser.test.ts` exceeded 120 seconds on #1835. The cause remains open. If it recurs, check the last stage logged, including which cleanup step finished. |
+| Portal browser tests | [First signed-in screen](portal-session-startup.md), [recovery, remote-name, passkey and sign-out waits](portal-panel-waits.md) (D530), [lost replies and consent waits](portal-lost-reply-ordering.md), and [email-proof confirmation and sign-in](identity-and-organisations.md#shared-action-proof-email-confirmation-in-ci). A new sign-out timeout needs priority root-cause work. For a password change, distinguish a missing session read from a repeated password request that gets 401. See the lost-reply cases in `apps/portal/test/account-security-browser.test.ts`. |
+| Remote browser journeys | [Reconnect and socket resets](browser-reconnect.md) (D201, D373) and [remote fixture startup](#remote-fixture-startup). |
+| Translation | [Launcher startup, which keeps recurring](translation-startup.md) (D574) and the [worker disconnect case](translation.md#unexplained-test-failures). |
+| Backup verifier | [Fixture builds and image inspection](verifier-build.md) (D312, D636), [child cleanup](verifier-build.md#bound-verifier-test-failure-cleanup-d530) (D462), the memory-refusal flag (D335) and [older timing failures](data-lifecycle.md). |
+| Test storage server | [Ports, sockets, admin startup and archive downloads](storage-cache-fixture.md) (D441, D499, D530-4, D575) and [startup readiness](storage-authority-timeout.md) (D212). On a new archive download failure in healthy CI, check whether longer pauses between attempts would help (D585). |
+| Service proofs | [Restart readiness and the 330-second limit](#service-proof-failure-diagnostics-d530). |
+| Cost rehearsal: replay | [Ownership](isolated-replay-ownership.md) (D294) and [altered results](isolated-replay-result-boundary.md) (D297), [listener shutdown](cost-conformance-fixtures.md#admin-listener-shutdown-and-paced-replay-d581) (D581), and [refusals by stage](operating-cost.md#unexplained-rehearsal-refusals), including deletion (D344, D351). |
+| Cost rehearsal: Litestream | [Interruptions, late uploads and late lists at stop](cost-stack-replication.md) (D152, D352, D391, D393) and [transport close and result assembly](cost-conformance-fixtures.md#litestream-conformance-transport-close-refusal-d141) (D141, D513, G474). |
+| Cost rehearsal: setup | [Image pulls](cost-image-acquisition.md) (D135, D137), [source installs](cost-setup-timeout.md) (D131), [archive downloads](cost-conformance-fixtures.md#fixture-archive-download-retries-d311) (D311) and [Mailpit startup](#cloud-cost-mailpit-fixture-startup). |
+| CI machinery | [pnpm setup and nested installs](ci-pnpm-setup.md) (D154, D530), [cache uploads](ci-cache-saving.md#historical-upload-transport-cause-d507) (D507), [GitHub's job records](ci-job-record-publication.md) (D573, D586), [browser download sources](linux-download-supervision.md) (D126) and [the registration slowdown](package-ci-runtime.md#what-remains-unexplained). |
 
 ## No recurrence found, 31 October to 6 November
 

@@ -78,6 +78,9 @@ schedules and manual runs still need hand moves. [Everything open](backlog/dispo
   [registry reference](fiscal-allocation-registry.md) keeps the withdrawn contract. Destructive
   retirement of stored records or shipped migration history needs a separate owner decision.
 
+- Keep the [owner’s instructions for old backups after box replacement](backlog/data-lifecycle.md#backups-from-before-a-box-was-replaced-d782)
+  for when an empty box can join an existing venue (D782, 26 December 2026).
+
 ### CI policy
 
 - The owner closed D69 on 20 October 2026 with "run all when unsure" and accepted
@@ -138,104 +141,15 @@ and its side of the integration. Start with the [product discussion](product-and
 [launch evidence boundary](launch-evidence.md) separates local proof from what public
 exposure still needs.
 
-**Account portal (D813, D820, D834).** The [sign-up](../apps/portal/test/journey.test.ts) and
-[box connection](../apps/portal/test/connect-password-browser.test.ts) checks cover the initial
-service alert language. [Sent reports](../apps/portal/test/sent-reports-browser.test.ts) opens
-from More in one press. [Venue details](../apps/portal/test/backup-list-browser.test.ts) hides the internal venue ID.
-The local [wording check](../apps/portal/test/locale.test.ts)
-checks English and Spanish portal text for the retired terms “organisation” and “restaurant”.
-The [Business browser test](../apps/portal/test/account-businesses-browser.test.ts)
-checks the business name and tax ID, the country in **Add business** and the entries
-you keep if registration fails. The [keyboard checks](../apps/portal/test/venue-fit-browser.test.ts)
-cover skipping the menu and adding a business with Enter without choosing a group.
-The [Account API checks](../packages/account-http/test/account-businesses.test.ts)
-cover exact retries across groups and registration during an offer.
-The [pairing checks](../packages/account-http/test/pairing.test.ts) cover
-adding a business through **Add business**, setup or automatic Go live during
-a transfer. The sender keeps the new business when the recipient accepts.
-The pairing tests also finish two setups for one tax ID in either order and
-retry a refused setup after the owner cancels the offer.
-The [transfer](../packages/registration/test/owner-transfer.test.ts),
-[billing](../packages/account-http/test/billing-account.test.ts) and pairing checks
-cover duplicate tax IDs at acceptance, on billing edits and during provisional setup.
-[Box recovery](../packages/registration/test/owner-recovery.test.ts) restores your
-current memberships across businesses once you enrol again.
-The [upgrade check](../packages/registration/test/owner-transfer.test.ts) covers
-refusing shared groups before enforcing one business per group.
-The [handover checks](../apps/portal/test/owner-transfer-browser.test.ts) cover naming
-the business in the offer. The local [Activity history test](../apps/portal/test/staff-history-browser.test.ts)
-checks the venue or business name and who acted in each entry. The local
-[venue list tests](../apps/portal/test/account-pages-browser.test.ts) cover grouping
-by business, showing the worst problem first and giving one next step per venue. The local
-[guest address check](../packages/account-http/test/installations.test.ts)
-distinguishes a timeout after opening from a switched-off menu. The venue
-page shows **Guest menu off** for a front-page 404 at the current address.
-Venue details show **Configured** once a scheduled backup exists during setup.
-The local
-[backup list](../apps/portal/test/backup-list-browser.test.ts) shows check results in
-English and Spanish and says when the recovery time is unknown. Live backup is still
-off for real venues (D779). Check its failure warning there when the service
-becomes available.
-
-**Account portal pages (D814).** The account opens on your venue, or on the list when you have several.
-A venue shows its connection, remote access, live backup and backups in one card. Backups,
-Remote access and Venue email have their own addresses. You manage email under **More** → **Venue email**.
-The [address tests](../apps/portal/test/remote-address-browser.test.ts) check that switching to Remote access
-while Cloud checks your email domain leaves your typing alone. The [venue menu test](../apps/portal/test/venue-menu-browser.test.ts)
-checks that you see the section name on the page and in the browser tab while the venue list loads.
-Remove shows the venue name once the list arrives. The [sign-in test](../apps/portal/test/return-after-sign-in-browser.test.ts)
-checks that Backups, Remote access and Venue email reopen on the same venue after sign-in.
-Choose **Business** or **Businesses** in the menu. Open **Account settings** from the person button.
-The [Business page test](../apps/portal/test/account-pages-browser.test.ts) checks that you see the
-selected business’s tax number and venue link after a reload. An unknown ID opens the list.
-The same test checks that closing **Add business** discards your entries and Enter saves them.
-With several businesses, you add another from the **Businesses** list. With one, you use
-**Add business** below its cards.
-Open the business you want to hand over and choose **Transfer business** under its tax ID.
-You see its name and venues before you confirm. Your other businesses stay with you. Both transfer windows explain that
-acceptance clears venue email settings and removes the payment method and the choice of paid plan.
-You can check the deadline of an offer you sent and cancel it on **Business** or **Businesses**.
-Open **Past transfers** there to see earlier offers, even after you transfer your last business.
-The [Connect test](../apps/portal/test/pairing-no-business-browser.test.ts) opens that window from **Connect**.
-
-- In [Account settings](../apps/portal/test/account-pages-browser.test.ts), switch between
-  **Sign-in** and **Email alerts** with the arrow keys. The window fills the screen on a phone.
-  The [sign-in test](../apps/portal/test/return-after-sign-in-browser.test.ts) checks that you return
-  to the alerts tab after signing in at `/account/settings/alerts`.
-  Choose **View** beside **Signed-in devices** to see your active sign-ins. The
-  [device count](../packages/identity/src/sessions.ts#L152) includes each sign-in separately,
-  even when you use two browsers on the same device.
-- You can [copy the record name and target](../apps/portal/test/remote-hostname-enter-browser.test.ts)
-  before you apply a domain change. The [address checks](../apps/portal/test/remote-address-browser.test.ts)
-  cover copying the current link and an older address that Cloud has yet to open.
-  The [status checks](../apps/portal/test/forwarding-causes-browser.test.ts) cover the reason beside
-  **Not working** and when it disappears.
-  If you stopped sharing your menu through Cloud, you can [share it again](../apps/portal/test/guest-menu-browser.test.ts).
-  A [block by Waitron](../apps/portal/test/menu-block-browser.test.ts) still shows the notice without that button.
-  The [guest address checks](../apps/portal/test/remote-real-venue-browser.test.ts) cover
-  returning to the Waitron address before choosing another domain on the guest panel.
-  The [Choose name window](../apps/portal/test/remote-address-browser.test.ts) lets you check the full
-  address and go back to edit it before you commit to a permanent name.
-  On the guest panel, [Use your own domain](../apps/portal/test/remote-real-venue-browser.test.ts)
-  opens a window with the record to add, even when you cannot choose a Waitron name.
-  **Back** keeps the address for editing.
-  **Continue** and **Check and use** wait while Cloud refreshes the venue list.
-  If you can only remove an existing staff domain, **Stop using** names it and asks you to confirm.
-  On test venues where you can change the staff address, you can
-  [open the local network help with Enter and close it with Space](../apps/portal/test/remote-changeable-names-browser.test.ts).
-  For either address, [Stop using](../apps/portal/test/remote-real-venue-browser.test.ts) names
-  the active domain. You can cancel or confirm the return to the Waitron address.
-  Choose Staff or Guests before opening **Use your own domain**. The window warns
-  about the local network only when you change the staff address.
-
-Open, from the
-[design](superpowers/specs/2026-12-28-portal-layout-design.md):
+**Account portal (D814).** Finish the [navigation and setup work](superpowers/specs/2026-12-28-portal-layout-design.md).
 
 - Cloud still checks the staff address of a venue in Preparation, though nobody there can use it. A failed
   check keeps the venue at **Setting up**, shows under **Venue details** and sends the alert email.
 - Reloading the sign-in page, or leaving it for sign-up or a password reset, loses the page you opened
   and ends on the first page. Signing in from another tab leaves the first tab on the sign-in page.
   Back after signing in shows the sign-in page once.
+
+When live backup becomes available to real venues, check its failure warning there (D779).
 
 **Hosted venues (D88, P6/D115).** The owner requires `.local` for venue devices; public menus,
 online bookings and orders, and table-QR ordering through Cloud come soon after go-live, not at go-live. The production design is approved, and the hosted
@@ -256,20 +170,10 @@ collection times with unpaid orders. Keep the production pilot guest-only: finis
 box's access switch, outside sign-in and interrupted backup downloads through the paired gateway before switching on
 outside staff access. The limit warnings must work there too; today only the guest-only gateway sends them. [Limits, warnings and open checks](backlog/gateway-limits.md).
 
-**Box tunnel (A951, A2581).** The two-venue path works in test, and connected Go live passed
-[local rehearsals](waitron-integration-contract.md#take-a-preparation-venue-live-in-local-checks), which read storage directly
-and did not start a restored box. Keep it off until a released Waitron box supports it. Before enabling it:
-
-- Require zero rows from the [practice billing check](../deploy/one-host/README.md#take-a-preparation-venue-live).
-- Check the deployed gateway and a restore on a released box.
-- Cover a switch that Cloud never accepts after Live opens. The owner must be able to finish it after practice
-  and its key are gone, and Cloud must retire the old registration and show the Live box. An offline label
-  alone leaves the owner looking at the practice registration (`packages/registration/src/pairing.ts:241–247`,
-  `apps/portal/src/installation-screen.ts:18–23`).
-
-Joint reboot, renewal, revocation, offline sales, signed tunnel provisioning, connected-machine isolation and
-deployment of the lasting gateway remain open. Admission stays CLOSED.
-[State and gates](backlog/hosted-venues.md#box-tunnel-and-staff-certificate-a951).
+**Box tunnel and connected Go live (A951, A2581).** Keep admission closed.
+Finish the [joint tunnel checks](backlog/hosted-venues.md#box-tunnel-and-staff-certificate-a951)
+and [test Go live on a released box](backlog/hosted-venues.md#connected-go-live-a2581),
+including recovery when Cloud never accepts the switch from practice.
 
 **Data protection and venue exit (D101).** The owner lets this proceed in cleared slices, on our best
 reading of the rules, with a specialist confirming later. Local tests cover the owner's
@@ -367,40 +271,19 @@ order. Remote access matters most because Waitron's customer-facing features wai
    separate go-ahead. The [silent box warning](backlog/service-monitoring.md#silent-box-warning) is part of the one-host email profile. The operator still needs to check recipients and start it on the live machine.
    The local build pages nobody. Open: Waitron's "can trade" check and updater holding a
    version, the triage agent, hosted measurements and targets, live status publication, accounts,
-   suppliers and drills. [Detail](backlog/service-monitoring.md#alerting-paging-and-the-status-page).
-3. **Billing — DESIGNED AND APPROVED (2026-10-29).** Built and off: slices B, C, D, E and J of the
-   [build plan](superpowers/plans/2026-10-29-cloud-billing.md). Billing cannot go live before the Waitron
-   company exists to issue invoices, and that billing software needs its own declaración responsable.
+   suppliers and drills. Check representative operations from outside the affected cell.
+   Track errors, response times, queued work, backup freshness and capacity. Get approval for the C39 plan and build.
+   Check phone delivery and production monitoring. See [monitoring and recovery targets](backlog/service-monitoring.md)
+   and the [cost-alert decision](#service-monitoring).
+3. **Billing (design approved 29 October 2026).** Keep the [Billing page](superpowers/plans/2026-12-30-d825-billing.md)
+   limited to listed test accounts. Live billing needs a Waitron company to issue invoices
+   and a declaración responsable for its [billing software](superpowers/plans/2026-10-29-cloud-billing.md).
    Prices and allowance sizes wait for measurement, except [traffic limits](#remote-access-traffic-limits-per-level-d733)
    and the decided [SMS figures](superpowers/specs/2026-11-07-cloud-venue-sms-gateway-design.md). Live
    accounts, collection, invoices, lapse and resubscription, and hosted enrolment are open.
-   The [Billing page](superpowers/plans/2026-12-30-d825-billing.md) stays limited to listed
-   test accounts. The API supplies the last free day after a trial ends
-   (`packages/account-http/test/billing-account.test.ts`, expired trials).
-   The [method route tests](../packages/account-http/test/billing-method-routes.test.ts)
-   cover a direct debit confirmed after signing back in and refusal for a replacement owner.
-   The [first payment test](../packages/account-http/test/billing-start.test.ts) checks an
-   immediate refusal and one four days after service began. The [portal tests](../apps/portal/test/billing-steps-browser.test.ts)
-   check both messages in English and Spanish.
-   The same API test file checks Cancel and Keep during the first debit and at a
-   second venue that joined the paid month for free. It also checks that a pending card blocks Cancel
-   and a refusal leaves the free days intact. The portal tests cover Back, Cancel and
-   one-press Keep, including a lost cancellation reply and a refusal that leaves the venue named
-   in the question. The card journey continues through Cancel, Keep and a second Cancel.
-   After the cancellation takes effect the page shows the plan’s last day. The API test
-   processes the cancellation manually. Automatic endings remain open.
-   Keep live card payments off. The portal’s [form policy](../packages/account-http/src/portal.ts)
-   does not list real banks’ confirmation addresses. The test form follows the
-   [documented 202 response](https://developer.sumup.com/api/checkouts/process)
-   as reported by the watcher on 31 December at 21:08. A real response and bank
-   return still need checking. Check whether SumUp repeats the bank step when
-   you close the window. Without it you can only refresh until the payment ends.
-   The [local card test](../packages/account-http/test/billing-method-client.test.ts)
-   checks the customer flag and return address against a substitute.
-   Before live charging, implement [scheduled deletion](backlog/data-protection.md)
-   and check that a returning venue can start again after deletion.
-   When plans take effect, the customer gateway must use one shared check to require an active trial or paid plan for guest menus, online ordering and booking.
-   [Detail](backlog/billing.md).
+   Finish automatic endings, account closure and [supplier checks](backlog/billing.md#portal-pages-and-test-payments).
+   Keep live cards off until you [check the bank return, deletion and restart](backlog/billing.md#before-live-charging).
+   Use one plan check for menus, orders and bookings.
 4. **Terms, the data processing agreement and service promises.** These are needed before
    the first customer, paid or not, and a lawyer is needed for each, so the questions should
    go out early. The [launch evidence](launch-evidence.md) requires "lawyer-reviewed terms",
@@ -417,8 +300,6 @@ order. Remote access matters most because Waitron's customer-facing features wai
    receipts and private bug status, operator access, privacy, retention and erasure rules, and a mail
    route for operator notices. Settle comment retention and erasure before enabling comments beyond the
    disposable demo. [Detail](backlog/operator-console.md).
-
-Production email (D102: bounces and complaints) is already tracked and is not repeated here.
 
 ## Remote-access traffic limits per level (D733)
 
@@ -504,25 +385,8 @@ implementation or production evidence.
   operations, retention, platform/support permissions and legacy-account recovery
   remain open. See [requirements, remaining work and deliberate limits](backlog/identity-and-organisations.md),
   including the email-region decision and the boundaries of local browser evidence.
-- **Cloud identity checks still on the page (D812).** Move these to the verification
-  step when each flow changes. Sign-in protection during enrolment keeps its own page.
-
-  | Where | Action |
-  | --- | --- |
-  | Operator | Propose or decide a change |
-  | Operator venues | Switch a venue, enable paid email or hide a request or comment |
-  | Enrolment | Add the first passkey or authenticator |
-
-- **Subscriptions and billing.** Listed test accounts can start a Connected trial
-  and see its last free day, including after it ends. The [browser checks](../apps/portal/test/billing-browser.test.ts)
-  cover trial dates and prices. The [payment checks](../apps/portal/test/billing-methods-browser.test.ts)
-  cover hidden controls without a price. With a paid test venue, the [method checks](../apps/portal/test/billing-steps-browser.test.ts)
-  cover changing cards and returning from direct debit setup with simulated providers.
-  The [tax checks](../apps/portal/test/billing-tax-details-browser.test.ts) cover editing saved details.
-  The [local Start checks](../packages/account-http/test/billing-start.test.ts) cover paying for the month after a trial, keeping the free days on refusal and rejecting a changed price.
-  Start and method changes work in local tests. Renewal and lapse also run only locally. The local portal checks cover Cancel and Keep during the first debit and Cancel during a trial. Account closure, supplier
-  qualification and production billing remain open. See [launch item 3](#launch-platform-work-in-priority-order)
-  and [the detail](backlog/billing.md#portal-pages-and-test-payments).
+  Move the [remaining identity checks](backlog/identity-and-organisations.md#verification-on-the-account-pages-d812)
+  as each flow changes (D812).
 - **Venue and node registration.** The sign-in of a new box is proved by browser tests against a local Cloud, not
   with a released Waitron box (D773). Open: qualify it, sign-up and the setup services on a released box; on the live
   machine, update the account service, then set `pendingLifetimeMs` to 900000; rehearsing and switching on box moves, diagnostics, retention,
@@ -563,11 +427,6 @@ implementation or production evidence.
   complete routine flows without staff, including recovery from interrupted operations.
   Give exceptional failures useful diagnostics for investigation under the support policy.
   Account sessions, passkeys and a redacted installation diagnostic are self-service already.
-- **Service monitoring.** Check representative operations from outside the affected
-  cell; track errors, response times, queued work, backup freshness and capacity.
-  Production observation, phone delivery, recovery targets and C39 plan/build approval
-  remain open; see [the requirements and deliberate limits](backlog/service-monitoring.md).
-  See [the cost-alert decision](#service-monitoring).
 - **Usage metering.** The server keeps totals off the owner pages. Local totals cover snapshot storage and transfer, installation
   operations, monitoring probes and administrative alerts. Production deployment,
   monitoring and additional service units remain open; define costs, allowances and
@@ -580,34 +439,13 @@ implementation or production evidence.
   and the owner approves weekly backups.
   Raising the 512 MiB ceiling still needs year-sized recovery. Box identity (D451) is unqualified.
   [Requirements and limits](backlog/data-lifecycle.md)
-- **Backups from before a box was replaced (D782).** Nothing to build now (watcher, 26 December 2026). The owner's
-  [decision for the day it can happen](backlog/data-lifecycle.md#backups-from-before-a-box-was-replaced-d782) is kept.
 
 ## CI and test failures without a known cause
 
-**Open.** When one of these recurs, start from its record: keep the original assertions, deadlines,
-ownership rules and cleanup checks, capture the diagnostics it names, and reproduce the cause before
-you change anything. A passing rerun repairs nothing.
-
-| Area | What is unexplained |
-| --- | --- |
-| Tests on PostgreSQL | [Migration setup timeouts](backlog/worker-scheduling.md#migration-setup-timeout-remains-unexplained-d530) on registration shards 1, 2, 3 and 5 (D530), the [operations scale test](backlog/ci-failures.md#operations-scale-test-timeout), and [local handles, capacity and fixture timing](backlog/package-ci-runtime.md#other-fixture-causes-still-unknown). |
-| Email in tests | Missing [portal and account reset emails, and two five-second Mailpit sends](backlog/mail-capture.md), and the [portal journey failure](backlog/mail-capture.md#portal-journey-failure-at-journeytestts68). |
-| Authenticator browser test | The Spanish dark desktop case in `authenticator-browser.test.ts` exceeded 120 seconds on #1835. The cause remains open. If it recurs, check the last stage logged, including which cleanup step finished. |
-| Portal browser tests | [First signed-in screen](backlog/portal-session-startup.md), [recovery, remote-name, passkey and sign-out waits](backlog/portal-panel-waits.md) (D530), [lost replies and consent waits](backlog/portal-lost-reply-ordering.md), and [email-proof confirmation and sign-in](backlog/identity-and-organisations.md#shared-action-proof-email-confirmation-in-ci). A new sign-out timeout needs priority root-cause work. For a password change, distinguish a missing session read from a repeated password request that gets 401. See the lost-reply cases in `apps/portal/test/account-security-browser.test.ts`. |
-| Remote browser journeys | [Reconnect and socket resets](backlog/browser-reconnect.md) (D201, D373) and [remote fixture startup](backlog/ci-failures.md#remote-fixture-startup). |
-| Translation | [Launcher startup, which keeps recurring](backlog/translation-startup.md) (D574) and the [worker disconnect case](backlog/translation.md#unexplained-test-failures). |
-| Backup verifier | [Fixture builds and image inspection](backlog/verifier-build.md) (D312, D636), [child cleanup](backlog/verifier-build.md#bound-verifier-test-failure-cleanup-d530) (D462), the memory-refusal flag (D335) and [older timing failures](backlog/data-lifecycle.md). |
-| Test storage server | [Ports, sockets, admin startup and archive downloads](backlog/storage-cache-fixture.md) (D441, D499, D530-4, D575) and [startup readiness](backlog/storage-authority-timeout.md) (D212). On a new archive download failure in healthy CI, check whether longer pauses between attempts would help (D585). |
-| Service proofs | [Restart readiness and the 330-second limit](backlog/ci-failures.md#service-proof-failure-diagnostics-d530). |
-| Cost rehearsal: replay | [Ownership](backlog/isolated-replay-ownership.md) (D294) and [altered results](backlog/isolated-replay-result-boundary.md) (D297), [listener shutdown](backlog/cost-conformance-fixtures.md#admin-listener-shutdown-and-paced-replay-d581) (D581), and [refusals by stage](backlog/operating-cost.md#unexplained-rehearsal-refusals), including deletion (D344, D351). |
-| Cost rehearsal: Litestream | [Interruptions, late uploads and late lists at stop](backlog/cost-stack-replication.md) (D152, D352, D391, D393) and [transport close and result assembly](backlog/cost-conformance-fixtures.md#litestream-conformance-transport-close-refusal-d141) (D141, D513, G474). |
-| Cost rehearsal: setup | [Image pulls](backlog/cost-image-acquisition.md) (D135, D137), [source installs](backlog/cost-setup-timeout.md) (D131), [archive downloads](backlog/cost-conformance-fixtures.md#fixture-archive-download-retries-d311) (D311) and [Mailpit startup](backlog/ci-failures.md#cloud-cost-mailpit-fixture-startup). |
-| CI machinery | [pnpm setup and nested installs](backlog/ci-pnpm-setup.md) (D154, D530), [cache uploads](backlog/ci-cache-saving.md#historical-upload-transport-cause-d507) (D507), [GitHub's job records](backlog/ci-job-record-publication.md) (D573, D586), [browser download sources](backlog/linux-download-supervision.md) (D126) and [the registration slowdown](backlog/package-ci-runtime.md#what-remains-unexplained). |
-| Everything else | [Single observations and the closed sweep](backlog/ci-failures.md). |
-
-The [closed review campaign](backlog/retrospective-reviews.md) (D535) lists what the reviewed test
-fixtures still do not check.
+Start with the [failure index by area](backlog/ci-failures.md#where-to-start-when-a-failure-recurs).
+Prioritise a new sign-out timeout. Keep the original assertions, deadlines, ownership and
+cleanup checks, capture the named diagnostics and reproduce the cause before making changes.
+The [review limits](backlog/retrospective-reviews.md) (D535) describe gaps in the test fixtures.
 
 ## CI time and maintenance
 
