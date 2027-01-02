@@ -341,6 +341,17 @@ ${link.href}`};
   }
   if(kind==='service_alert'){
     if(!validServiceAlert(message))throw new Error('Invalid account email');
+    if(message.liveBackup){
+      const es=locale==='es',name=message.venueName||(es?'tu restaurante':'your restaurant');
+      const link='\n\n'+new URL('/account',origin).href;
+      if(message.state==='open')return {
+        subject:es?'Waitron Cloud no puede restaurar esta copia de seguridad':'Waitron Cloud can’t restore this backup',
+        text:(es?'La copia de seguridad de '+name+' no ha superado la comprobación de restauración. Waitron Cloud no puede restaurar esta copia. Tu servidor intentará enviar otra copia automáticamente.'
+          :'The backup from '+name+' failed its restore check. Waitron Cloud can’t restore this backup. Your box will try to send another backup automatically.')+link};
+      return {subject:es?'Una copia más reciente ha superado la comprobación de restauración':'A newer backup passed its restore check',
+        text:(es?'Waitron Cloud ha comprobado una copia de seguridad más reciente de '+name+'. Ha superado la comprobación de restauración.'
+          :'Waitron Cloud checked a newer backup from '+name+'. It passed the restore check.')+link};
+    }
     if(message.lastContactAt){
       const when=mailDateTime(message.lastContactAt,locale);
       const link=new URL('/account/venues',origin);

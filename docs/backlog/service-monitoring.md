@@ -43,8 +43,8 @@ The [silent box warning](../local-monitoring.md#when-a-box-stops-calling-cloud)
 starts with the one-host email profile. The live machine still needs the
 [operator checks and startup](../../deploy/one-host/README.md#check-quiet-box-warnings).
 Owners without a saved preference qualify too. A working readiness page can miss an
-outage affecting only box calls. [Weekly backup emails](../local-monitoring.md#when-a-weekly-backup-is-overdue)
-stay off pending the owner's decision.
+outage affecting only box calls. The same switch enables [failed restore check emails](../local-monitoring.md#when-a-live-backup-fails-its-restore-check).
+The box handles late backups.
 
 ## Alerting, paging and the status page
 

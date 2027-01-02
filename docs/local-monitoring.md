@@ -55,29 +55,21 @@ gap can lengthen the wait for the next fortnight. A box that stopped calling mon
 ago can still trigger a warning after the wait. These emails count
 as service alerts in [usage reports](usage-metering.md).
 
-## When a weekly backup is overdue
+## When a Live backup fails its restore check
 
-In the [local rehearsal](../packages/registration/test/monitoring.test.ts), weekly warnings for synthetic
-production restaurants require both `CLOUD_SILENT_BOX_ALERTS=1` and
-`CLOUD_WEEKLY_BACKUP_ALERTS=1` on both workers. One-host leaves the second switch off.
-Cloud looks at your restaurant’s newest snapshot that passed its check, even on a previous
-box or after you ordered its deletion. For this email, an inconclusive recheck keeps an
-earlier pass unless a later check found the copy invalid. This does not qualify it for restore.
-An upload still waiting for Cloud to check it does not count. A delay in Cloud
-itself can therefore trigger the warning. Without a passed copy the eight days
-start at the first weekly check and restart if the monitor sees weekly service off.
+With `CLOUD_SILENT_BOX_ALERTS=1` on both workers, the [monitor](../packages/registration/test/monitoring.test.ts)
+also watches scheduled backups from the current Live box. If Cloud finds a backup
+invalid and five minutes pass without a newer verified copy, Cloud emails the
+verified owners who have alerts on. This applies to daily and weekly schedules.
+Keep weekly backups off until the owner clears them.
 
-After eight days, Cloud waits for your current box to renew access and for another day
-to pass. It opens the warning only if the box has called within the last 15 minutes.
-A replacement that never calls gets no warning. Replacing a box closes its warning
-without a recovery email. The new box can get its own warning.
-
-Once Cloud queues a warning, silence alone neither cancels it nor means recovery.
-If a recent copy passes before delivery, Cloud cancels the warning. If it passes
-after delivery while weekly service and alerts remain on, you get a recovery email.
-Switching to daily or turning backups off ends the warning without a recovery email
-when the monitor sees the change. Turning weekly backups on can warn you
-immediately, even for the first time, if an old copy and renewals already meet both conditions.
+A late upload or an inconclusive check alone sends no warning. Another failure
+moves the date a replacement must beat. If the same copy or a newer one passes
+before delivery, Cloud cancels the warning. Once Cloud has sent a warning, only
+a newer verified copy ends it. Each owner who received the warning and still
+qualifies gets one recovery email. Replacing the box or going Live starts
+a fresh check without a recovery email for the old box. Switching alerts or
+scheduled backups off and back on can repeat a warning for the same copy.
 
 There is no reminder. For a temporary
 mail failure the [worker](../packages/registration/src/email-outbox.ts) makes up to
@@ -212,7 +204,7 @@ of silently changing incident behavior.
 
 Status needs only database access. It reports venue and due counts, unknown checks,
 open incidents and the oldest completed check. This includes silent boxes. Cloud
-readiness excludes lost contact and overdue backup incidents for production restaurants. Use `pnpm mail:status` separately to
+readiness excludes Live email incidents. Use `pnpm mail:status` separately to
 inspect email delivery failures. An observed incident does not prove an email was sent.
 
 ## Probe remote access from outside the gateway

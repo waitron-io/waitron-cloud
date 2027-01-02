@@ -129,10 +129,9 @@ The [venue overview](../packages/account-http/src/venue-overview.ts) includes
 `weekly: true` only for configured weekly backups. In the local rehearsal the
 [portal](../apps/portal/test/backup-list-browser.test.ts) and [operations](../packages/operations/test/status.test.ts)
 accept a six-day-old verified file and warn at 193 hours. Before enabling weekly
-backups, review these limits. The [owner email check](../packages/registration/test/monitoring.test.ts)
-also covers synthetic production restaurants. After eight days without a recent
-passed copy, the [warning](local-monitoring.md#when-a-weekly-backup-is-overdue)
-waits for a late renewal and a further day. It counts passes across replacement boxes. Operations counts a replacement as missing
+backups, review these limits. For Live restaurants Cloud [emails owners](local-monitoring.md#when-a-live-backup-fails-its-restore-check)
+when a scheduled backup from the current box fails its restore check. The box handles late backups.
+Operations counts a replacement as missing
 until that box uploads its first file. The [portal check](../apps/portal/test/backup-list-browser.test.ts)
 shows a six-day-old verified file without an age warning on Backups or Venue details
 when scheduled backups are unconfigured. A

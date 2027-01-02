@@ -253,7 +253,7 @@ test('an ordered copy marked verified never makes storage current once its check
  }finally{await server.close();}
 });
 
-for(const kind of ['disconnected','snapshot_stale'])test('Cloud monitoring stays ready for a production restaurant with '+kind,async()=>{
+for(const kind of ['disconnected','snapshot_stale','verification_failed'])test('Cloud monitoring stays ready for a production restaurant with '+kind,async()=>{
  const target=await configuredVenue();
  await db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[target.venue]);
  await db.pool.query("INSERT INTO venue_incidents(venue_id,kind,status,revision) VALUES($1,$2,'open',1)",[target.venue,kind]);
