@@ -229,12 +229,13 @@ async function factorChange(t: Parameters<typeof setup>[0], action: 'activate' |
     const response = await route.fetch();
     committed.resolve(); await reply.promise; await route.fulfill({response});
   });
-  if (action === 'remove') await page.locator('#edit-authenticator').click();
   const name = {activate: c.factorActivate, regenerate: c.codesAddLabel, remove: c.factorRemove}[action];
   const opener = page.getByRole('button', {name, exact: true});
   if (action !== 'activate') {
-    // The opener reports activity too. Its answer must not stand in for the confirmation's.
-    await Promise.all([page.waitForResponse('**/api/account/session/activity'), opener.click()]);
+    // The first press reports activity too. Its answer must not stand in for the confirmation's.
+    const reported = page.waitForResponse('**/api/account/session/activity');
+    if (action === 'remove') await page.locator('#edit-authenticator').click();
+    await Promise.all([reported, opener.click()]);
   }
   const confirm = action === 'activate' ? opener : windowButton(page, action === 'regenerate' ? c.factorAddCodes : name);
   const press = () => confirm.click();

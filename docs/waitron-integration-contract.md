@@ -5317,7 +5317,6 @@ Cloud passes back the box's own 4xx when it is JSON, with its `Retry-After`. A 4
 
 ## Planned handover
 
-Waitron's side for live venues, and for venues that never turned access on, is not on its main branch yet (A2771).
 Live and preparation venues use the same requests when `CLOUD_BOX_MOVES=true`. It is off by default
 and needs one gateway ID in `CLOUD_CUSTOMER_MENU_CELLS`.
 On Test Cloud, turn `CLOUD_TEST_PLANNED_HANDOVER` on only for a rehearsal. The replacement box signs both requests with its new
@@ -5348,7 +5347,6 @@ Cloud owner after a refusal or an outage.
 
 ## Emergency handover
 
-Waitron's side for live venues, and for venues that never turned access on, is not on its main branch yet (A2771).
 Live and preparation venues use the same requests when `CLOUD_BOX_MOVES=true`. It is off by default.
 On Test Cloud, set `CLOUD_TEST_EMERGENCY_HANDOVER=1` for the paired rehearsal in test venue
 mode. An authenticated `renew` can name one spare using Contract 0.2.96’s
