@@ -592,7 +592,9 @@ job and pull request reads. Only a queued, unassigned job with the matching
 server label can start. Existing filtered observations win overlaps;
 completed history is excluded. This extra read is shared by the pass, and standalone
 pickup uses the same reader. Waiting jobs on pending CI runs count toward
-the published server and hosted queues. Neither stale empty runs nor obsolete
+the published server and hosted queues. When all slots are busy, the controller
+skips pending runs when choosing a pull request to move to GitHub’s machines.
+Neither stale empty runs nor obsolete
 pull requests are cancelled by these cleanup checks while the run stays pending.
 Authentication and rate-limit refusals still stop the
 pass; other failed or malformed extra reads log

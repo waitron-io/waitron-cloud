@@ -119,7 +119,7 @@ export async function automaticTick({configuration,config,api,signal,runWorker,t
   const capacity=local();
   if(!held && snapshot && capacity.busy>=capacity.slots && capacity.slots){
    try{
-    const runs=new Map([...pass.runs].filter(([,run])=>run.event==='pull_request'&&run.run_attempt===1));
+    const runs=new Map([...pass.runs].filter(([,run])=>run.event==='pull_request'&&run.run_attempt===1&&run.status!=='pending'));
     const [ci]=await findAutomatic({api:pass.api,policy,signal,runs,limit:1,hosted:await hostedAttempts({api,policy,signal}),excludeRuns:local().owned,onePerRun:true,untouched:true});
     if(ci)await overflowOrdinary({api,policy,ci,signal,snapshot,local});
    }catch(error){pending(error);}

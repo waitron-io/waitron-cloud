@@ -2393,7 +2393,7 @@ test('shared capacity keeps the observation time from before worker waits',async
  assert.equal(JSON.parse(capacity).observedAt,start);
 });
 
-for(const mode of ['move','assigned','free','owned','recover','short','released','local-late','head','permission','main'])test(`full-pool overflow wiring handles ${mode}`,async t=>{
+for(const mode of ['move','pending first','assigned','free','owned','recover','short','released','local-late','head','permission','main'])test(`full-pool overflow wiring handles ${mode}`,async t=>{
  const {automaticTick}=await import('./control.mjs'),{LocalLeases}=await import('./leases.mjs'),{ciRequest}=await import('./ci-identity.mjs');
  const config=await refusalPool(t),f=fixture(),get=f.api.get,actions=[],served=[],errors=[];
  t.mock.method(console,'error',line=>errors.push(JSON.parse(line)));
@@ -2401,8 +2401,16 @@ for(const mode of ['move','assigned','free','owned','recover','short','released'
  if(mode!=='free')for(let slot=0;slot<6;slot++)new LocalLeases(config.state+'/ledger',{hostGeneration:'test',slots:6,slot})
   .reserveLocal(mode==='owned'&&slot===0?ciRequest('I',ci):{lane:'I',turn:'manual-'+slot,snapshot:'a'.repeat(64),argv:['true']});
  let value=mode==='recover'?'{"789":2}':'{}',jobReads=0,requests=0;const leases=new LocalLeases(config.state+'/ledger',{hostGeneration:'test',slots:6});
+ const pending={...f.run,id:788,status:'pending',created_at:new Date(Date.now()-240000).toISOString()};
+ const waiting={...f.jobs[0],id:900,run_id:788,name:'changes',labels:['self-hosted','dt-123-788-1-changes-1']};
  f.api.get=async path=>{
   requests++;
+  if(mode==='pending first'){
+   if(path.includes('/runs?')&&!path.includes('status='))return {total_count:2,workflow_runs:[f.run,pending]};
+   if(path.includes('/runs/788/')&&path.includes('/jobs?'))return {total_count:1,jobs:[waiting]};
+   if(path.endsWith('/runs/788')||path.endsWith('/runs/788/attempts/1'))return pending;
+   if(path.endsWith('/actions/jobs/900'))return waiting;
+  }
   if(path.endsWith('DISPOSABLE_TESTS_HEAD'))return {value:''};
   if(path.endsWith('DISPOSABLE_TESTS_HOSTED_ATTEMPTS'))return {value};
   if(path.endsWith('DISPOSABLE_TESTS_CAPACITY'))return {value:''};
@@ -2428,8 +2436,8 @@ for(const mode of ['move','assigned','free','owned','recover','short','released'
  f.api.post=async path=>{requests++;actions.push(path.split('/').at(-1));};
  const tick=automaticTick({configuration:'/fixture/config',config,api,transport:{healthy:async()=>true},runWorker:async ci=>{served.push(ci.jobId);return {code:0};}});
  if(mode==='permission')await assert.rejects(tick,error=>error.status===403);else await tick;
- assert.deepEqual(actions,mode==='move'?['cancel']:mode==='recover'?['force-cancel']:[]);
- assert.equal(value,['move','recover'].includes(mode)?'{"789":2}':'{}');
+ assert.deepEqual(actions,['move','pending first'].includes(mode)?['cancel']:mode==='recover'?['force-cancel']:[]);
+ assert.equal(value,['move','pending first','recover'].includes(mode)?'{"789":2}':'{}');
  assert.deepEqual(served,mode==='free'?[901,902,903,904,905]:[]);
  if(mode==='permission'){assert.equal(jobReads,0);assert.ok(errors.some(row=>row.event==='automatic-ci-capacity-pending'));}else assert.ok(jobReads>0);
  if(['move','recover','owned'].includes(mode))t.diagnostic(`${mode}: ${requests} API requests in the controlled full-pool tick`);
