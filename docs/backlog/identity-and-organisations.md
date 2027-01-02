@@ -16,6 +16,10 @@ Recovery codes come only in the answer to switching on the authenticator app or 
 the page before that answer loses them, and so does a lost connection (D807). The app or a passkey can then
 make new ones. Showing them again would mean storing them.
 
+When you [transfer a business](../../apps/portal/test/owner-transfer-browser.test.ts), its venues go
+with it. Your other businesses stay with you. Acceptance clears the venue email settings,
+payment method and choice of paid plan for the transferred business (D846).
+
 ## Requirements and remaining work
 
 Signup, recovery, passkeys, the authenticator app, account sessions, pairing approval, the
@@ -61,6 +65,17 @@ checked locally, in English and Spanish. The package guides and tests describe t
   authenticator-rotation lock probes and the English/light/1280 sign-in timeouts have no captured
   ordering. Capture the request and locator stage on a recurrence and reproduce the cause before
   changing a check or deadline.
+
+## Verification on the account pages (D812)
+
+Move these actions to the verification step as each flow changes. Sign-in protection
+during enrolment keeps its own page.
+
+| Where | Action |
+| --- | --- |
+| Operator | Propose or decide a change |
+| Operator venues | Switch a venue, enable paid email or hide a request or comment |
+| Enrolment | Add the first passkey or authenticator |
 
 ## Shared action-proof email confirmation in CI
 

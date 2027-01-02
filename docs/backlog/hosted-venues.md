@@ -63,3 +63,16 @@ channel, revised full appliance and complete signed corpus must precede affected
 The first target is one fixed box with opt-in test staff access on Debian 13; gates G2–G7
 keep their scopes, and G4/G5 are outside the first target. Admission stays CLOSED and
 `.local` independent.
+
+## Connected Go live (A2581)
+
+Connected Go live passed
+[local rehearsals](../waitron-integration-contract.md#take-a-preparation-venue-live-in-local-checks), which read storage directly
+and did not start a restored box. Keep it off until a released Waitron box supports it. Before enabling it:
+
+- Require zero rows from the [practice billing check](../../deploy/one-host/README.md#take-a-preparation-venue-live).
+- Check the deployed gateway and a restore on a released box.
+- Cover a switch that Cloud never accepts after Live opens. The owner must be able to finish it after practice
+  and its key are gone, and Cloud must retire the old registration and show the Live box. An offline label
+  alone leaves the owner looking at the practice registration (`packages/registration/src/pairing.ts:241–247`,
+  `apps/portal/src/installation-screen.ts:18–23`).

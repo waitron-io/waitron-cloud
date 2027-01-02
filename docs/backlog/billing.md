@@ -100,6 +100,19 @@ during a trial. Automatic collection at trial end remains open. Keep the removal
 in step with automatic collection so you know about charges before removing a venue. Two cases to settle then: a second venue on trial when the first one starts to pay,
 and a choice left over from an earlier trial.
 
+## Before live charging
+
+Keep live card payments off. The portal’s [form policy](../../packages/account-http/src/portal.ts)
+does not list real banks’ confirmation addresses. The test form follows the
+[documented 202 response](https://developer.sumup.com/api/checkouts/process)
+as reported by the watcher on 31 December at 21:08. A real response and bank
+return still need checking. Check whether SumUp repeats the bank step when
+you close the window. Without it you can only refresh until the payment ends.
+
+Before live charging, implement [scheduled deletion](data-protection.md)
+and check that a returning venue can start again after deletion.
+When plans take effect, the customer gateway must use one shared check to require an active trial or paid plan for guest menus, online ordering and booking.
+
 ## Remote-access traffic limits (D733)
 
 The [decision](../backlog.md#remote-access-traffic-limits-per-level-d733) is in the index.
